@@ -4,12 +4,8 @@ export interface AuthUser {
   name: string | null;
   image: string | null;
   role: string;
+  emailVerifiedAt?: string | null;
 }
-
-export const getStoredToken = (): string | null => {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('clipforge_token');
-};
 
 export const getStoredUser = (): AuthUser | null => {
   if (typeof window === 'undefined') return null;
@@ -22,9 +18,10 @@ export const getStoredUser = (): AuthUser | null => {
   }
 };
 
-export const setAuthSession = (token: string, user: AuthUser) => {
+export const setAuthSession = (_token: string, user: AuthUser) => {
   if (typeof window === 'undefined') return;
-  localStorage.setItem('clipforge_token', token);
+  // Token disimpan di cookie HttpOnly; localStorage hanya untuk cache user.
+  localStorage.removeItem('clipforge_token');
   localStorage.setItem('clipforge_user', JSON.stringify(user));
 };
 
@@ -34,12 +31,6 @@ export const clearAuthSession = () => {
   localStorage.removeItem('clipforge_user');
 };
 
-export const getAuthHeader = (): Record<string, string> => {
-  const token = getStoredToken();
-  if (!token) return {};
-  return { Authorization: `Bearer ${token}` };
-};
-
 export const isAuthenticated = (): boolean => {
-  return !!getStoredToken() && !!getStoredUser();
+  return !!getStoredUser();
 };

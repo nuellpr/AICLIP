@@ -10,7 +10,7 @@ export interface WelcomeEmailData {
  * Send Welcome Email to newly registered / Google sign-in user's Gmail inbox
  */
 export async function sendWelcomeEmail(data: WelcomeEmailData): Promise<boolean> {
-  const { toEmail, toName, credits = 5 } = data;
+  const { toEmail, toName, credits = 2 } = data;
 
   const smtpHost = process.env.SMTP_HOST || 'smtp.gmail.com';
   const smtpPort = parseInt(process.env.SMTP_PORT || '587');
@@ -103,4 +103,96 @@ export async function sendWelcomeEmail(data: WelcomeEmailData): Promise<boolean>
     console.error(`[Email Service Error] Failed to send email to ${toEmail}:`, err.message);
     return false;
   }
+}
+
+async function sendTransactionalEmail(opts: {
+  toEmail: string;
+  subject: string;
+  html: string;
+  logLine: string;
+}): Promise<boolean> {
+  const smtpHost = process.env.SMTP_HOST || 'smtp.gmail.com';
+  const smtpPort = parseInt(process.env.SMTP_PORT || '587');
+  const smtpUser = process.env.SMTP_USER || '';
+  const smtpPass = process.env.SMTP_PASS || '';
+  const smtpFrom = process.env.SMTP_FROM || 'ClipForge AI <support@forgeai.web.id>';
+  const supportEmail = process.env.SUPPORT_EMAIL || 'support@forgeai.web.id';
+
+  if (!smtpUser || !smtpPass) {
+    console.log(`[Email Service Log] ${opts.logLine}`);
+    return true;
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpPort === 465,
+      auth: { user: smtpUser, pass: smtpPass },
+    });
+    await transporter.sendMail({
+      from: smtpFrom,
+      replyTo: supportEmail,
+      to: opts.toEmail,
+      subject: opts.subject,
+      html: opts.html,
+    });
+    return true;
+  } catch (err: any) {
+    console.error(`[Email Service Error] Failed to send email to ${opts.toEmail}:`, err.message);
+    return false;
+  }
+}
+
+function actionEmailHtml(title: string, intro: string, cta: string, url: string, note: string) {
+  return `
+    <div style="font-family:Segoe UI,Arial,sans-serif;background:#060609;color:#e5e7eb;padding:32px">
+      <div style="max-width:520px;margin:0 auto;background:#12121a;border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:32px">
+        <h2 style="color:#fff;margin-top:0">${title}</h2>
+        <p>${intro}</p>
+        <p style="margin:28px 0">
+          <a href="${url}" style="background:#22d3ee;color:#000;font-weight:700;padding:12px 22px;border-radius:12px;text-decoration:none">${cta}</a>
+        </p>
+        <p style="color:#9ca3af;font-size:12px">${note}</p>
+        <p style="color:#6b7280;font-size:11px;word-break:break-all">${url}</p>
+      </div>
+    </div>`;
+}
+
+export async function sendVerificationEmail(opts: {
+  toEmail: string;
+  toName: string;
+  verifyUrl: string;
+}): Promise<boolean> {
+  return sendTransactionalEmail({
+    toEmail: opts.toEmail,
+    subject: 'Verifikasi email ClipForge AI',
+    html: actionEmailHtml(
+      'Verifikasi email kamu',
+      `Halo ${opts.toName || 'Pengguna ClipForge'}! Klik tombol di bawah untuk mengaktifkan 2 kredit gratis.`,
+      'Verifikasi Email',
+      opts.verifyUrl,
+      'Link berlaku 24 jam. Abaikan email ini jika kamu tidak mendaftar.'
+    ),
+    logLine: `Verification link for ${opts.toEmail}: ${opts.verifyUrl}`,
+  });
+}
+
+export async function sendPasswordResetEmail(opts: {
+  toEmail: string;
+  toName: string;
+  resetUrl: string;
+}): Promise<boolean> {
+  return sendTransactionalEmail({
+    toEmail: opts.toEmail,
+    subject: 'Reset password ClipForge AI',
+    html: actionEmailHtml(
+      'Reset password',
+      `Halo ${opts.toName || 'Pengguna ClipForge'}! Klik tombol di bawah untuk membuat password baru.`,
+      'Reset Password',
+      opts.resetUrl,
+      'Link berlaku 30 menit. Abaikan email ini jika kamu tidak meminta reset.'
+    ),
+    logLine: `Password reset link for ${opts.toEmail}: ${opts.resetUrl}`,
+  });
 }

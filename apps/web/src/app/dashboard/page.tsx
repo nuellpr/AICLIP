@@ -42,9 +42,9 @@ export default function DashboardPage() {
       .catch(console.error);
   }, []);
 
-  // Klip siap = klip milik proyek READY (payload proyek tidak punya status per-klip)
+  // Klip siap = klip yang sudah selesai dirender (bukan semua klip di proyek READY)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const readyClips = projects.filter((p: any) => p.status === 'READY').reduce((sum: number, p: any) => sum + (p._count?.clips || 0), 0);
+  const readyClips = projects.reduce((sum: number, p: any) => sum + (Array.isArray(p.clips) ? p.clips.filter((c: any) => c.renderStatus === 'READY').length : 0), 0);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const processingProjects = projects.filter((p: any) => p.status && !['READY', 'FAILED', 'CANCELLED'].includes(p.status)).length;
 

@@ -70,46 +70,63 @@ export default function ProjectPage() {
       return false;
     };
 
-    fetchProgress();
-
-    // Continuous 3-second live polling
-    const pollInterval = setInterval(async () => {
-      const isDone = await fetchProgress();
-      if (isDone) {
-        clearInterval(pollInterval);
-      }
-    }, 3000);
-
     let eventSource: EventSource | null = null;
-    try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('clipforge_token') : null;
-      const url = getApiUrl(`/api/projects/${id}/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`);
-      eventSource = new EventSource(url);
-      eventSource.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          setProject(data);
-          if (data.status === 'READY' || data.status === 'FAILED') {
-            // Check if any clips are still rendering
-            const hasActiveClips = data.clips?.some((c: any) => c.renderStatus === 'QUEUED' || c.renderStatus === 'RENDERING');
-            
-            // Only close SSE and stop polling if no clips are actively rendering
-            if (!hasActiveClips) {
-              clearInterval(pollInterval);
-              eventSource?.close();
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
+    let cancelled = false;
+
+    const stopPolling = () => {
+      if (pollInterval) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+      }
+    };
+
+    // SSE utama; polling 5 detik hanya fallback kalau SSE gagal.
+    const startPolling = () => {
+      if (pollInterval) return;
+      pollInterval = setInterval(async () => {
+        const isDone = await fetchProgress();
+        if (isDone) stopPolling();
+      }, 5000);
+    };
+
+    const openStream = () => {
+      try {
+        eventSource = new EventSource(getApiUrl(`/api/projects/${id}/stream`), { withCredentials: true });
+        eventSource.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            setProject(data);
+            if (data.status === 'READY' || data.status === 'FAILED') {
+              // Jangan tutup selama masih ada klip yang dirender.
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const hasActiveClips = data.clips?.some((c: any) => c.renderStatus === 'QUEUED' || c.renderStatus === 'RENDERING');
+              if (!hasActiveClips) {
+                stopPolling();
+                eventSource?.close();
+              }
             }
-          }
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        } catch (e) {}
-      };
-      eventSource.onerror = () => {
-        eventSource?.close();
-      };
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    } catch (e) {}
+          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+          } catch (e) {}
+        };
+        eventSource.onerror = () => {
+          eventSource?.close();
+          eventSource = null;
+          startPolling();
+        };
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      } catch (e) {
+        startPolling();
+      }
+    };
+
+    fetchProgress().then((done) => {
+      if (!done && !cancelled) openStream();
+    });
 
     return () => {
-      clearInterval(pollInterval);
+      cancelled = true;
+      stopPolling();
       if (eventSource) eventSource.close();
     };
   }, [id, pollTrigger]);
@@ -348,16 +365,16 @@ export default function ProjectPage() {
                     <h3 className={`font-bold text-lg leading-tight mb-2 ${isErrorClip ? 'text-[#B42318]' : ''}`}>{clip.title}</h3>
                     <p className={`text-sm line-clamp-2 mb-4 flex-1 ${isErrorClip ? 'text-[#854D0E]' : 'text-[var(--db-gray)]'}`}>"{clip.hook}"</p>
                     
-                    <div className="flex items-center gap-2 mt-auto">
+                    <div className="flex flex-wrap items-center gap-2 mt-auto">
                       <button 
                         onClick={() => handleEditOpen(clip)}
-                        disabled={isRendering || isReady}
+                        disabled={isRendering}
                         className="flex-1 flex items-center justify-center gap-2 bg-[var(--db-panel)] hover:bg-[var(--db-cream)] text-[var(--ink)] border border-[var(--db-line)] rounded-full py-2 text-sm font-medium transition-colors disabled:opacity-50"
                       >
                         <Edit className="h-4 w-4" /> Edit
                       </button>
                       
-                      {isReady ? (
+                      {isReady && (
                         <a 
                           href={clip.renderedFileKey || getApiUrl(`/renders/${encodeURIComponent((clip.title || 'clip').replace(/[^a-zA-Z0-9 ]/g, "").trim() || clip.id)}.mp4`)}
                           download={`${(clip.title || 'clip').replace(/[^a-zA-Z0-9_-]/g, '_')}.mp4`}
@@ -367,19 +384,19 @@ export default function ProjectPage() {
                         >
                           <Download className="h-4 w-4" /> Unduh
                         </a>
-                      ) : (
-                        <button 
-                          onClick={() => handleRender(clip.id)}
-                          disabled={isRendering}
-                          className="flex-1 flex items-center justify-center gap-2 bg-[#EA4C89] hover:bg-[#C32361] text-white rounded-full py-2 text-sm font-medium transition-colors disabled:opacity-50"
-                        >
-                          {isRendering ? (
-                            <><Loader2 className="h-4 w-4 animate-spin" /> Render...</>
-                          ) : (
-                            <><Play className="h-4 w-4" /> Render</>
-                          )}
-                        </button>
                       )}
+
+                      <button 
+                        onClick={() => handleRender(clip.id)}
+                        disabled={isRendering}
+                        className="flex-1 flex items-center justify-center gap-2 bg-[#EA4C89] hover:bg-[#C32361] text-white rounded-full py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                      >
+                        {isRendering ? (
+                          <><Loader2 className="h-4 w-4 animate-spin" /> Render...</>
+                        ) : (
+                          <><Play className="h-4 w-4" /> {isReady ? 'Render Ulang' : 'Render'}</>
+                        )}
+                      </button>
                     </div>
                   </div>
                 </div>

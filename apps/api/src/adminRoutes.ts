@@ -3,6 +3,7 @@ import { prisma } from '@clipforge/database';
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { authenticate, requireAdmin } from './guards';
+import { normalizeCreditAmount } from './validation';
 
 const redisUrl = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
@@ -150,32 +151,32 @@ export default async function adminRoutes(server: FastifyInstance) {
   server.post('/users/:userId/credits', { preHandler: [authenticate, requireAdmin] }, async (request, reply) => {
     try {
       const { userId } = request.params as { userId: string };
-      const body = request.body as { creditsToAdd?: number; mode?: 'ADD' | 'SET' };
-      const amount = body.creditsToAdd ?? 50;
-      const mode = body.mode || 'ADD';
+      const body = request.body as { creditsToAdd?: number | string; mode?: 'ADD' | 'SET' };
+      const amount = normalizeCreditAmount(body.creditsToAdd);
+      const mode = body.mode === 'SET' ? 'SET' : 'ADD';
+
+      if (amount === null) {
+        return reply.status(400).send({ error: 'creditsToAdd harus bilangan bulat 0-1.000.000.' });
+      }
 
       const user = await prisma.user.findUnique({ where: { id: userId } });
       if (!user) {
         return reply.status(404).send({ error: 'Pengguna tidak ditemukan' });
       }
 
-      let sub = await prisma.subscription.findFirst({ where: { userId } });
-      if (!sub) {
-        sub = await prisma.subscription.create({
-          data: {
-            userId,
-            plan: 'FREE',
-            status: 'ACTIVE',
-            credits: mode === 'SET' ? amount : amount,
-          },
-        });
-      } else {
-        const newCredits = mode === 'SET' ? amount : Math.max(0, sub.credits + amount);
-        sub = await prisma.subscription.update({
-          where: { id: sub.id },
-          data: { credits: newCredits, status: 'ACTIVE' },
-        });
-      }
+      const sub = await prisma.subscription.upsert({
+        where: { userId },
+        update: {
+          credits: mode === 'SET' ? amount : { increment: amount },
+          status: 'ACTIVE',
+        },
+        create: {
+          userId,
+          plan: 'FREE',
+          status: 'ACTIVE',
+          credits: amount,
+        },
+      });
 
       return reply.send({
         status: 'success',

@@ -43,6 +43,9 @@ export async function createMayarInvoice(params: CreateMayarInvoiceParams): Prom
   const isProduction = process.env.MAYAR_IS_PRODUCTION === 'true';
 
   if (!apiKey) {
+    if (isProduction || process.env.NODE_ENV === 'production') {
+      throw new Error('MAYAR_API_KEY belum dikonfigurasi. Pembayaran tidak bisa diproses.');
+    }
     return mockInvoice(params.invoiceId);
   }
 
@@ -75,7 +78,7 @@ export async function createMayarInvoice(params: CreateMayarInvoiceParams): Prom
 
   if (!res.ok) {
     const errText = await res.text();
-    if (res.status === 401) {
+    if (res.status === 401 && !isProduction && process.env.NODE_ENV !== 'production') {
       console.warn('Mayar returned 401 Unauthorized (Invalid API Key). Falling back to testing mode...');
       return mockInvoice(params.invoiceId);
     }

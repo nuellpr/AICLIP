@@ -1,17 +1,34 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { prisma } from '@clipforge/database';
 
+function readCookie(header: string | undefined, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const [key, ...value] = part.trim().split('=');
+    if (key === name) return decodeURIComponent(value.join('='));
+  }
+  return null;
+}
+
+function useCookieToken(request: FastifyRequest) {
+  if (request.headers.authorization) return;
+  const token = readCookie(request.headers.cookie, 'clipforge_token');
+  if (token) request.headers.authorization = `Bearer ${token}`;
+}
+
 export async function authenticate(request: FastifyRequest, reply: FastifyReply) {
   try {
+    useCookieToken(request);
     await request.jwtVerify();
   } catch (err) {
     return reply.code(401).send({ error: 'Token tidak valid atau kedaluwarsa. Silakan login kembali.' });
   }
 }
 
-// SSE (EventSource) cannot send Authorization headers, so accept ?token= as fallback.
+// SSE (EventSource) cannot send Authorization headers, so accept cookie or ?token= fallback.
 export async function sseAuthenticate(request: FastifyRequest, reply: FastifyReply) {
   try {
+    useCookieToken(request);
     await request.jwtVerify();
     return;
   } catch (err) {}
@@ -30,6 +47,7 @@ export async function sseAuthenticate(request: FastifyRequest, reply: FastifyRep
 
 export async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
   try {
+    useCookieToken(request);
     await request.jwtVerify();
   } catch (err) {
     return reply.code(401).send({ error: 'Autentikasi diperlukan. Silakan login terlebih dahulu.' });

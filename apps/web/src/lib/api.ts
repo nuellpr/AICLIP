@@ -14,14 +14,10 @@ export const getApiUrl = (path: string): string => {
 
 export const apiFetch = async (path: string, options: RequestInit = {}): Promise<Response> => {
   const headers = new Headers(options.headers);
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('clipforge_token');
-    if (token) headers.set('Authorization', `Bearer ${token}`);
-  }
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const res = await fetch(getApiUrl(path), { ...options, headers });
+  const res = await fetch(getApiUrl(path), { ...options, headers, credentials: 'include' });
 
   // Token expired/invalid di seluruh app: bersihkan session lalu redirect ke
   // login, jangan biarkan UI diam (spinner/empty state selamanya).

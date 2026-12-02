@@ -3,9 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { LayoutDashboard, PlusCircle, Settings, LogOut, FolderKanban, Sparkles, CreditCard, Shield } from 'lucide-react';
-import { getStoredUser, getStoredToken, setAuthSession, clearAuthSession, AuthUser } from '@/lib/auth';
-import { getApiUrl, apiFetch } from '@/lib/api';
+import { LayoutDashboard, PlusCircle, Settings, LogOut, FolderKanban, Sparkles, CreditCard, Shield, Mail } from 'lucide-react';
+import { getStoredUser, setAuthSession, clearAuthSession, AuthUser } from '@/lib/auth';
+import { apiFetch } from '@/lib/api';
 import { ClipForgeLogo } from '@/components/clipforge/Logo';
 import ThemeToggle from '@/components/clipforge/ThemeToggle';
 
@@ -13,37 +13,31 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [credits, setCredits] = useState<number>(5);
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [sendingVerification, setSendingVerification] = useState(false);
 
   useEffect(() => {
     const currentUser = getStoredUser();
-    const token = getStoredToken();
 
     // Guard: redirect to login if not authenticated
-    if (!currentUser || !token) {
+    if (!currentUser) {
       router.push('/login');
       return;
     }
 
-    if (currentUser) {
-      setUser(currentUser);
-      fetchUserCredits();
+    setUser(currentUser);
+    fetchUserCredits();
 
-      // Refresh user session from backend via /api/auth/me with JWT
-      if (token) {
-        fetch(getApiUrl('/api/auth/me'), {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (data?.user) {
-              setUser(data.user);
-              // Keep existing token, update user cache
-              setAuthSession(token, data.user);
-            }
-          })
-          .catch(() => {});
-      }
-    }
+    // Refresh user session from backend via cookie HttpOnly
+    apiFetch('/api/auth/me')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.user) {
+          setUser(data.user);
+          setAuthSession('', data.user);
+        }
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -61,9 +55,24 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch (_e) {
+      /* cookie tetap dibersihkan di server saat mungkin */
+    }
     clearAuthSession();
     router.push('/login');
+  };
+
+  const handleResendVerification = async () => {
+    setSendingVerification(true);
+    try {
+      const res = await apiFetch('/api/auth/resend-verification', { method: 'POST' });
+      if (res.ok) setVerificationSent(true);
+    } finally {
+      setSendingVerification(false);
+    }
   };
 
   const userInitial = user?.name ? user.name.substring(0, 2).toUpperCase() : 'DU';
@@ -191,6 +200,25 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {/* Background Ambient Aura Optimized */}
           <div className="absolute top-0 right-0 w-[600px] h-[600px] rounded-full pointer-events-none -mr-40 -mt-40 bg-[radial-gradient(circle,rgba(231,228,249,0.5)_0%,transparent_70%)] will-change-transform"></div>
           <div className="absolute bottom-0 left-0 w-[500px] h-[500px] rounded-full pointer-events-none -ml-40 -mb-40 bg-[radial-gradient(circle,rgba(253,227,225,0.5)_0%,transparent_70%)] will-change-transform"></div>
+          {user && !user.emailVerifiedAt && (
+            <div className="relative z-10 mb-6 flex flex-col gap-3 rounded-2xl border border-[#F5C26B] bg-[#FFF7E6] p-4 text-sm text-[#854D0E] sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <Mail className="mt-0.5 h-5 w-5 shrink-0" />
+                <div>
+                  <p className="font-bold">Verifikasi email untuk mengaktifkan 2 kredit gratis.</p>
+                  <p className="text-xs">Cek inbox atau kirim ulang link verifikasi.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                disabled={sendingVerification || verificationSent}
+                className="shrink-0 rounded-full bg-[#854D0E] px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+              >
+                {verificationSent ? 'Terkirim' : sendingVerification ? 'Mengirim...' : 'Kirim ulang'}
+              </button>
+            </div>
+          )}
           {children}
         </div>
       </main>

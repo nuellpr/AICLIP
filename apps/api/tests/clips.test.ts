@@ -26,9 +26,11 @@ beforeAll(async () => {
   token = reg.json().token;
   userId = reg.json().user.id;
 
-  // Create subscription with credits
-  await prisma.subscription.create({
-    data: { userId, plan: 'PRO', status: 'ACTIVE', credits: 100 },
+  // Register creates a 0-credit subscription; top it up for tests.
+  await prisma.subscription.upsert({
+    where: { userId },
+    update: { credits: 100 },
+    create: { userId, plan: 'PRO', status: 'ACTIVE', credits: 100 },
   });
 
   // Create project directly in DB (avoids Redis/BullMQ dependency)
@@ -119,8 +121,10 @@ describe('Clips API', () => {
       const userId2 = reg2.json().user.id;
 
       // Create other user's project and clip
-      await prisma.subscription.create({
-        data: { userId: userId2, plan: 'PRO', status: 'ACTIVE', credits: 50 },
+      await prisma.subscription.upsert({
+        where: { userId: userId2 },
+        update: { credits: 50 },
+        create: { userId: userId2, plan: 'PRO', status: 'ACTIVE', credits: 50 },
       });
       const proj2 = await prisma.project.create({
         data: {
@@ -517,8 +521,10 @@ describe('Clips API', () => {
       const token2 = reg2.json().token;
       const userId2 = reg2.json().user.id;
 
-      await prisma.subscription.create({
-        data: { userId: userId2, plan: 'PRO', status: 'ACTIVE', credits: 50 },
+      await prisma.subscription.upsert({
+        where: { userId: userId2 },
+        update: { credits: 50 },
+        create: { userId: userId2, plan: 'PRO', status: 'ACTIVE', credits: 50 },
       });
       const proj2 = await prisma.project.create({
         data: {

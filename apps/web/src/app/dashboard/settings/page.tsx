@@ -5,7 +5,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
-import { getStoredUser, AuthUser, clearAuthSession, setAuthSession, getStoredToken } from "@/lib/auth";
+import { getStoredUser, AuthUser, clearAuthSession, setAuthSession } from "@/lib/auth";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -23,7 +23,6 @@ export default function SettingsPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
 
   const [provider, setProvider] = useState("b-ai");
-  const [baseUrl, setBaseUrl] = useState("https://api.b.ai/v1");
   const [model, setModel] = useState("mimo-v2.5");
   const [systemMessage, setSystemMessage] = useState("");
   const [availableModels, setAvailableModels] = useState<string[]>([]);
@@ -58,7 +57,7 @@ export default function SettingsPage() {
         if (data?.user) {
           const u = data.user;
           setUser(u);
-          setAuthSession(getStoredToken() || '', u);
+          setAuthSession('', u);
           setEditName(u.name || "");
           setEditPhone(u.phone || "");
           setEditBio(u.bio || "");
@@ -73,7 +72,6 @@ export default function SettingsPage() {
       .then(res => res.json())
       .then(data => {
         if (data.provider !== undefined) setProvider(data.provider);
-        if (data.baseUrl !== undefined) setBaseUrl(data.baseUrl);
         setModel(data.model || 'mimo-v2.5');
         if (data.systemMessage !== undefined) setSystemMessage(data.systemMessage);
       })
@@ -81,13 +79,7 @@ export default function SettingsPage() {
   }, []);
 
   const handleProviderChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const val = e.target.value;
-    setProvider(val);
-    if (val === 'openai') setBaseUrl("https://api.openai.com/v1");
-    else if (val === 'groq') setBaseUrl("https://api.groq.com/openai/v1");
-    else if (val === 'b-ai') setBaseUrl("https://api.b.ai/v1");
-    else if (val === 'google-gemini') setBaseUrl("");
-    else if (val === 'custom') setBaseUrl("http://localhost:11434/v1");
+    setProvider(e.target.value);
   };
 
   const handleLoadModels = async () => {
@@ -96,7 +88,7 @@ export default function SettingsPage() {
       const res = await apiFetch('/api/settings/ai/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, baseUrl })
+        body: JSON.stringify({ provider })
       });
       const data = await res.json();
       if (data.models) {
@@ -118,7 +110,7 @@ export default function SettingsPage() {
       await apiFetch('/api/settings/ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, baseUrl, model, systemMessage })
+        body: JSON.stringify({ provider, model, systemMessage })
       });
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 3000);
@@ -162,8 +154,7 @@ export default function SettingsPage() {
       });
       const data = await res.json().catch(()=>({}));
       if (!res.ok) throw new Error(data.error || 'Gagal menyimpan profil');
-      const token = getStoredToken() || '';
-      setAuthSession(token, data.user);
+      setAuthSession('', data.user);
       setUser(data.user);
       setProfileMsg({ type: 'success', text: 'Profil berhasil disimpan' });
       setTimeout(()=> setProfileMsg(null), 3000);
@@ -444,20 +435,10 @@ export default function SettingsPage() {
 
                   <div className="space-y-4">
                     <div>
-                      <label className="block text-sm font-medium text-[var(--ink)] mb-2">Base URL</label>
-                      <input 
-                        type="text" 
-                        placeholder="https://api.openai.com/v1" 
-                        value={baseUrl}
-                        onChange={(e) => setBaseUrl(e.target.value)}
-                        className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]"
-                      />
-                    </div>
-                    <div>
                       <label className="block text-sm font-medium text-[var(--ink)] mb-2">API Key</label>
                       <div className="flex items-center gap-3 rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--db-gray)]">
                         <Lock className="h-4 w-4 text-emerald-600 shrink-0" />
-                        <span className="text-sm">API key dikelola server (B.ai) — otomatis untuk semua user. Tidak perlu diisi.</span>
+                        <span className="text-sm">API key & base URL dikelola server lewat env B_AI_* — tidak perlu diisi.</span>
                       </div>
                     </div>
                     

@@ -14,6 +14,7 @@ model User {
   name          String?
   image         String?
   googleId      String?   @unique
+  emailVerifiedAt DateTime?
   role          String    @default("USER") // USER, ADMIN
   birthDate     DateTime?
   phone         String?
@@ -94,7 +95,7 @@ model Transcript {
 
 model Subscription {
   id          String   @id @default(cuid())
-  userId      String
+  userId      String   @unique
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan        String   // FREE, CREATOR, PRO
   status      String   // ACTIVE, INACTIVE, CANCELLED

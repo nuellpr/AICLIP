@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { setAuthSession, clearAuthSession } from '@/lib/auth';
+import { apiFetch } from '@/lib/api';
 import { Loader2, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
 
@@ -16,57 +17,46 @@ function AuthCallbackContent() {
     const userStr = searchParams.get('user');
     const err = searchParams.get('error');
 
+    const fail = (message: string) => {
+      clearAuthSession();
+      setError(message);
+      setTimeout(() => router.push(`/login?error=${encodeURIComponent(message)}`), 1500);
+    };
+
     if (err) {
       setError(decodeURIComponent(err));
       setTimeout(() => router.push(`/login?error=${encodeURIComponent(err)}`), 2000);
       return;
     }
 
+    // Legacy redirect yang masih membawa user di URL.
     if (token && userStr) {
       try {
         const user = JSON.parse(decodeURIComponent(userStr));
-        setAuthSession(token, user);
-        // small delay for UX, then push
+        setAuthSession('', user);
         router.replace('/dashboard');
-        return;
-      } catch (e) {
-        console.error('Failed to parse OAuth callback user session:', e);
-        setError('Gagal memproses sesi login Google');
-        setTimeout(() => router.push('/login?error=Gagal%20memproses%20sesi'), 1500);
-        return;
+      } catch {
+        fail('Gagal memproses sesi login Google');
       }
-    }
-
-    // Token tanpa user (redirect baru): ambil user via /api/auth/me
-    if (token) {
-      localStorage.setItem('clipforge_token', token);
-      fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } })
-        .then((res) => (res.ok ? res.json() : Promise.reject(new Error('me failed'))))
-        .then((data) => {
-          if (data?.user) {
-            setAuthSession(token, data.user);
-            router.replace('/dashboard');
-          } else {
-            throw new Error('no user in me');
-          }
-        })
-        .catch((e) => {
-          console.error('Failed to fetch user via /auth/me:', e);
-          clearAuthSession();
-          setError('Gagal memproses sesi login Google');
-          setTimeout(() => router.push('/login?error=Gagal%20memproses%20sesi'), 1500);
-        });
       return;
     }
 
-    // If direct hit without params, maybe came from GIS without redirect?
-    // Give a moment then go to login
-    const timer = setTimeout(() => {
-      if (!token || !userStr) {
-        router.push('/login');
-      }
-    }, 1500);
-    return () => clearTimeout(timer);
+    // Sesi baru: token ada di cookie HttpOnly, cukup ambil profil.
+    const request = token
+      ? fetch('/api/auth/me', {
+          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'include',
+        })
+      : apiFetch('/api/auth/me');
+
+    request
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('me failed'))))
+      .then((data) => {
+        if (!data?.user) throw new Error('no user in me');
+        setAuthSession('', data.user);
+        router.replace('/dashboard');
+      })
+      .catch(() => fail('Gagal memproses sesi login Google'));
   }, [searchParams, router]);
 
   if (error) {

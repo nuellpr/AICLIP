@@ -49,8 +49,13 @@ export function buildIpaymuSignature(method: string, va: string, apiKey: string,
 }
 
 export async function createIpaymuRedirectInvoice(params: CreateIpaymuInvoiceParams): Promise<IpaymuInvoiceResult> {
-  const { va, apiKey, baseUrl } = getConfig();
-  if (!va || !apiKey) return mockInvoice(params.referenceId);
+  const { va, apiKey, baseUrl, isProduction } = getConfig();
+  if (!va || !apiKey) {
+    if (isProduction || process.env.NODE_ENV === 'production') {
+      throw new Error('IPAYMU_VA / IPAYMU_API_KEY belum dikonfigurasi. Pembayaran tidak bisa diproses.');
+    }
+    return mockInvoice(params.referenceId);
+  }
 
   const body: Record<string, unknown> = {
     product: [params.productName],
@@ -89,8 +94,8 @@ export async function createIpaymuRedirectInvoice(params: CreateIpaymuInvoicePar
 
   if (!res.ok) {
     const txt = await res.text();
-    // fallback mock on auth error to keep dev flow
-    if (res.status === 401) {
+    // fallback mock on auth error hanya untuk dev
+    if (res.status === 401 && !isProduction && process.env.NODE_ENV !== 'production') {
       console.warn('iPaymu 401 Unauthorized -> fallback mock');
       return mockInvoice(params.referenceId);
     }

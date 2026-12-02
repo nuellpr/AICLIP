@@ -8,7 +8,7 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import 'dotenv/config';
 import OpenAI from 'openai';
-import { generateGoldenMoments } from './ai';
+import { generateGoldenMoments, clampClipsToDuration } from './ai';
 import { generateAssFromVtt } from './subtitle';
 import { parseYouTubeVttWords, createYtThrottle } from '@clipforge/shared';
 import { Worker, Queue } from 'bullmq';
@@ -22,6 +22,15 @@ import Redis from 'ioredis';
 import { spawn, ChildProcess } from 'child_process';
 
 const execAsync = promisify(exec);
+
+// Refund satu kredit ke satu subscription (bukan semua baris duplikat).
+async function refundOneCredit(userId: string) {
+  const sub = await prisma.subscription.findUnique({ where: { userId } });
+  if (sub) {
+    await prisma.subscription.update({ where: { id: sub.id }, data: { credits: { increment: 1 } } });
+    console.log(`Refunded 1 credit to user ${userId} (subscription ${sub.id})`);
+  }
+}
 
 // ponytail: serialize yt-dlp calls per-process with 3s gap — YouTube throttles IPs that burst requests. per-process only; add Redis mutex for cross-process if traffic grows.
 const throttledYtdl = createYtThrottle(youtubedl, 3000);
@@ -130,6 +139,7 @@ async function processProject(projectId: string) {
 
     // Fase D: batas durasi sumber per paket — STANDAR/FREE 60 menit, PRO 180 menit.
     // Lewat batas → project FAILED + refund 1 kredit, tanpa memproses apa pun.
+    let sourceDuration = 0;
     {
       const ffprobePath = getFfmpegPath().replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
       let durationSec = 0;
@@ -172,11 +182,12 @@ async function processProject(projectId: string) {
               lockedAt: null,
             },
           });
-          await prisma.subscription.updateMany({ where: { userId: projectData.userId }, data: { credits: { increment: 1 } } });
+          await refundOneCredit(projectData.userId);
           console.log(`Project ${projectId} FAILED: duration ${durationSec}s > limit ${maxSec}s (refund issued)`);
           return;
         }
         await prisma.project.update({ where: { id: projectId }, data: { duration: Math.round(durationSec) } });
+        sourceDuration = durationSec;
       }
     }
 
@@ -258,7 +269,7 @@ async function processProject(projectId: string) {
     if (vttContent) {
       console.log('Skipping multimodal video download to speed up AI analysis (using VTT only)...');
       
-      const clipCount = projectData.clipCount || 5;
+      const clipCount = Math.min(10, Math.max(1, Number(projectData.clipCount) || 5));
       const targetDuration = (projectData as any).targetDuration || '30-60';
       const searchQuery = (projectData as any).searchQuery || '';
       
@@ -266,7 +277,7 @@ async function processProject(projectId: string) {
       
       // Pass undefined for videoFilePath so it only uses VTT text
       const result = await generateGoldenMoments(vttContent, clipCount, targetDuration, searchQuery, undefined, aiOverride, projectData.userId);
-      aiClips = result.clips;
+      aiClips = clampClipsToDuration(result.clips, sourceDuration);
       aiError = result.error;
     }
     
@@ -295,34 +306,25 @@ async function processProject(projectId: string) {
         });
       }
     } else {
-      // Fallback if AI fails or no subs
-      const count = projectData.clipCount || 5;
-      let failureReason: string;
-      if (!vttContent) {
-        failureReason = "Subtitles tidak ditemukan di YouTube untuk video ini.";
-      } else if (aiError) {
-        failureReason = `AI gagal: ${aiError}`;
-      } else {
-        failureReason = "AI API mengembalikan format yang salah atau terjadi error.";
-      }
-      
-      for (let i = 1; i <= count; i++) {
-        await prisma.clip.create({
-          data: {
-            projectId,
-            title: `Gagal: Clip Viral ${i}`,
-            hook: `(Gagal) Tahukah kamu rahasia ke-${i}?`,
-            startTime: i * 10,
-            endTime: (i * 10) + 30,
-            viralScore: 50,
-            reason: failureReason,
-            caption: `Error: ${failureReason}`,
-            hashtags: "error,clipforge",
-            layoutMode: projectData.layoutMode === 'auto' ? 'fit_blur' : projectData.layoutMode,
-            renderStatus: 'IDLE'
-          }
-        });
-      }
+      // AI gagal / tidak ada transkrip: jangan buat klip palsu, refund kredit.
+      const failureReason = !vttContent
+        ? 'Subtitles tidak ditemukan untuk video ini.'
+        : aiError
+          ? `AI gagal: ${aiError}`
+          : 'AI API mengembalikan format yang salah atau terjadi error.';
+
+      await prisma.project.update({
+        where: { id: projectId },
+        data: {
+          status: 'FAILED',
+          errorCode: vttContent ? 'AI_FAILED' : 'NO_TRANSCRIPT',
+          errorMessage: failureReason,
+          lockedAt: null,
+        },
+      });
+      await refundOneCredit(projectData.userId);
+      console.log(`Project ${projectId} FAILED: ${failureReason} (refund issued)`);
+      return;
     }
 
     await prisma.project.update({
@@ -353,11 +355,7 @@ async function processProject(projectId: string) {
     // Refund 1 kredit — proyek gagal tidak menghabiskan kredit user
     const proj = await prisma.project.findUnique({ where: { id: projectId }, select: { userId: true } });
     if (proj) {
-      await prisma.subscription.updateMany({
-        where: { userId: proj.userId },
-        data: { credits: { increment: 1 } }
-      });
-      console.log(`Refunded 1 credit to user ${proj.userId} (project ${projectId} failed)`);
+      await refundOneCredit(proj.userId);
     }
   }
 }

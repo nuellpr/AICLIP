@@ -61,7 +61,7 @@ function promoError(promo: { emails?: string[]; expiresAt?: string } | undefined
   return null;
 }
 
-async function settleAndCredit(orderId: string, paymentType: string, server: FastifyInstance) {
+export async function settleAndCredit(orderId: string, paymentType: string, server: FastifyInstance) {
   // Atomic: CAS PENDING→SETTLEMENT dan penambahan kredit dalam satu
   // transaksi DB, agar tidak ada settlement yang kehilangan kredit dan
   // settlement paralel untuk order berbeda tidak saling menimpa kredit
@@ -77,21 +77,37 @@ async function settleAndCredit(orderId: string, paymentType: string, server: Fas
       data: { status: 'SETTLEMENT', paymentType }
     });
     if (settled.count === 0) return { ok: true as const, transaction, already: true as const };
-    let subscription = await txAny.subscription.findFirst({ where: { userId: transaction.userId } });
-    if (!subscription) {
-      subscription = await txAny.subscription.create({
-        data: { userId: transaction.userId, plan: transaction.plan.startsWith('TOPUP') ? 'FREE' : transaction.plan, status: 'ACTIVE', credits: transaction.creditsAdded },
-      });
-    } else {
-      await txAny.subscription.update({
-        where: { id: subscription.id },
-        data: {
-          credits: { increment: transaction.creditsAdded },
-          plan: transaction.plan.startsWith('TOPUP') ? subscription.plan : transaction.plan,
-          status: 'ACTIVE',
+    // Promo sekali pakai: kalau order lain dengan promo sama sudah settle,
+    // tandai lunas tapi jangan tambah kredit dua kali.
+    if (transaction.promoCode) {
+      const duplicatePromo = await txAny.transaction.count({
+        where: {
+          userId: transaction.userId,
+          promoCode: transaction.promoCode,
+          status: 'SETTLEMENT',
+          orderId: { not: orderId },
         },
       });
+      if (duplicatePromo > 0) {
+        server.log.warn(`Duplicate promo ${transaction.promoCode} for user ${transaction.userId}; order ${orderId} settled without credits`);
+        return { ok: true as const, transaction, already: true as const };
+      }
     }
+    const isTopup = transaction.plan.startsWith('TOPUP');
+    await txAny.subscription.upsert({
+      where: { userId: transaction.userId },
+      update: {
+        credits: { increment: transaction.creditsAdded },
+        ...(isTopup ? {} : { plan: transaction.plan }),
+        status: 'ACTIVE',
+      },
+      create: {
+        userId: transaction.userId,
+        plan: isTopup ? 'FREE' : transaction.plan,
+        status: 'ACTIVE',
+        credits: transaction.creditsAdded,
+      },
+    });
     return { ok: true as const, transaction, already: false as const };
   });
   if (result.ok && !result.already) {
@@ -135,10 +151,18 @@ export default async function paymentRoutes(server: FastifyInstance) {
         }
         discount = PROMO_CODES[promoCode].discount;
         const used = await (prisma as any).transaction.findFirst({
-          where: { userId: getUserId(request), promoCode, status: 'SETTLEMENT' },
+          where: {
+            userId: getUserId(request),
+            promoCode,
+            OR: [
+              { status: 'SETTLEMENT' },
+              // PENDING hanya menahan 30 menit; order yang ditinggalkan tidak mengunci promo selamanya.
+              { status: 'PENDING', createdAt: { gte: new Date(Date.now() - 30 * 60 * 1000) } },
+            ],
+          },
         });
         if (used) {
-          return reply.status(400).send({ error: 'Kode referal hanya bisa dipakai satu kali' });
+          return reply.status(400).send({ error: 'Kode referal sudah dipakai atau sedang menunggu pembayaran' });
         }
       }
       // Mayar menolak tagihan < Rp 1.000 ('Tagihan dibawah Rp 1.000 tidak dapat dibayar')
@@ -262,6 +286,11 @@ export default async function paymentRoutes(server: FastifyInstance) {
     const tx = await (prisma as any).transaction.findUnique({ where: { orderId } });
     if (!tx || tx.userId !== userId) return reply.status(404).send({ error: 'Transaksi tidak ditemukan' });
     if (tx.status === 'SETTLEMENT') return reply.send({ settled: true });
+    // iPaymu tidak punya pull-verify di sini; status resmi datang dari callback.
+    // Jangan tanya Mayar dengan SessionId iPaymu — hasilnya selalu error.
+    if (tx.paymentType === 'ipaymu') {
+      return reply.send({ settled: false, provider: 'ipaymu', message: 'Menunggu callback iPaymu' });
+    }
     const verification = await verifyMayarInvoicePaid(tx.snapToken || '');
     if (verification.outcome !== 'paid') return reply.send({ settled: false });
     if (verification.amount != null && verification.amount !== tx.amount) {
@@ -361,7 +390,7 @@ export default async function paymentRoutes(server: FastifyInstance) {
   server.get('/subscription', { preHandler: [authenticate] }, async (request, reply) => {    try {
       const userId = getUserId(request);
 
-      const subscription = await prisma.subscription.findFirst({
+      const subscription = await prisma.subscription.findUnique({
         where: { userId },
       });
 
@@ -371,39 +400,4 @@ export default async function paymentRoutes(server: FastifyInstance) {
     }
   });
 
-  // 5. Simulate Payment Success (Sandbox/Testing Helper)
-  server.post('/simulate-success', { preHandler: [authenticate] }, async (request, reply) => {
-    if (process.env.NODE_ENV === 'production') return reply.code(404).send({error:'Not found'});
-    try {
-      const userId = getUserId(request);
-      const { orderId } = request.body as { orderId: string };
-      if (!orderId) return reply.status(400).send({ error: 'orderId wajib diisi' });
-
-      const result = await settleAndCredit(orderId, 'qris_simulated', server);
-      if (!result.ok) return reply.code(result.code).send({ error: result.error });
-
-      const transaction = result.transaction;
-      if (transaction.userId !== userId) return reply.status(403).send({ error: 'Akses ditolak' });
-
-      const subscription = await prisma.subscription.findFirst({ where: { userId } });
-
-      if (result.already) {
-        return reply.send({
-          status: 'already',
-          message: 'Transaksi ini sudah diselesaikan sebelumnya.',
-          newCredits: subscription?.credits ?? 0,
-        });
-      }
-
-      server.log.info(`Simulated payment success for order ${orderId}, added ${transaction.creditsAdded} credits to user ${transaction.userId}`);
-
-      return reply.send({
-        status: 'success',
-        message: `Simulasi pembayaran berhasil! ${transaction.creditsAdded} kredit telah ditambahkan ke akun.`,
-        newCredits: subscription?.credits ?? 0,
-      });
-    } catch (e: any) {
-      return reply.status(500).send({ error: e.message });
-    }
-  });
 }

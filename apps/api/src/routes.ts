@@ -7,6 +7,7 @@ import path from 'path';
 import fs from 'fs';
 import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { authenticate, sseAuthenticate, getUserId, loadOwnedClip, requireAdmin } from './guards';
+import { isAllowedSourceUrl, normalizeClipCount, normalizeTargetDuration } from './validation';
 
 const redisUrl = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
@@ -17,6 +18,8 @@ const renderQueue = new Queue('renderQueue', { connection });
 const rendersDir = process.env.RENDERS_DIR || path.join(__dirname, '../public/renders');
 const workerDir = process.env.WORKER_DIR || path.join(__dirname, '../../worker');
 const webRendersDir = path.resolve(__dirname, '../../web/public/renders');
+const UPLOAD_QUOTA_BYTES = Number(process.env.UPLOAD_QUOTA_BYTES || 2 * 1024 * 1024 * 1024);
+const retranscribeCooldown = new Map<string, number>();
 
 // Hapus permanen semua salinan video klip: lokal (api + web renders) dan cloud S3/R2 bila ada.
 async function deleteClipAssets(clip: { id: string; title: string; renderedFileKey?: string | null }): Promise<void> {
@@ -61,6 +64,16 @@ export default async function routes(server: FastifyInstance) {
     const uploadsDir = path.join(__dirname, '../uploads');
     if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
+    const contentLength = Number(request.headers['content-length'] || 0);
+    const usedBytes = fs.readdirSync(uploadsDir)
+      .filter((name) => name.endsWith(`_${userId.slice(0, 8)}.mp4`))
+      .reduce((total, name) => {
+        try { return total + fs.statSync(path.join(uploadsDir, name)).size; } catch { return total; }
+      }, 0);
+    if (usedBytes + (Number.isFinite(contentLength) ? contentLength : 0) > UPLOAD_QUOTA_BYTES) {
+      return reply.code(413).send({ error: 'Kuota upload habis. Hapus proyek lama atau hubungi admin.' });
+    }
+
     const fileKey = `${Date.now()}_${userId.slice(0, 8)}.mp4`;
     const dest = path.join(uploadsDir, fileKey);
 
@@ -85,6 +98,9 @@ export default async function routes(server: FastifyInstance) {
       include: {
         _count: {
           select: { clips: true }
+        },
+        clips: {
+          select: { renderStatus: true }
         }
       }
     });
@@ -95,6 +111,12 @@ export default async function routes(server: FastifyInstance) {
     const { title, sourceUrl, sourceType, sourceFileKey, layoutMode, aspectRatio, clipCount, targetDuration, searchQuery, aiProvider, aiModel } = request.body as any;
 
     const targetUserId = getUserId(request);
+    const normalizedSourceType = sourceType === 'UPLOAD' ? 'UPLOAD' : 'URL';
+    const normalizedSourceUrl = typeof sourceUrl === 'string' ? sourceUrl.trim() : '';
+
+    if (normalizedSourceType === 'URL' && !isAllowedSourceUrl(normalizedSourceUrl)) {
+      return reply.code(400).send({ error: 'URL sumber harus https dan berasal dari YouTube/TikTok/Instagram/Facebook/X.' });
+    }
 
     // Validasi sourceFileKey (fail-fast sebelum potong kredit): hanya nama file
     // yang dibuat endpoint /upload (server-generated), tanpa path/traversal.
@@ -117,13 +139,10 @@ export default async function routes(server: FastifyInstance) {
     // Atomic: potong kredit + buat project dalam satu transaksi DB —
     // jika create gagal, kredit tidak hilang.
     const txResult = await prisma.$transaction(async (tx) => {
-      // Pilih SATU baris subscription (yang bercredits) — Subscription.userId
-      // tidak unique, jangan updateMany (baris duplikat ikut terpotong).
-      const sub = await tx.subscription.findFirst({
-        where: { userId: targetUserId, credits: { gte: 1 } },
-        orderBy: { credits: 'desc' },
-      });
-      if (!sub) return { noCredit: true as const };
+      // Satu subscription per user (userId unique). Guard credits>=1 tetap
+      // dipakai saat decrement agar dua project paralel tidak membuat saldo negatif.
+      const sub = await tx.subscription.findUnique({ where: { userId: targetUserId } });
+      if (!sub || sub.credits < 1) return { noCredit: true as const };
       const deducted = await tx.subscription.updateMany({
         where: { id: sub.id, credits: { gte: 1 } },
         data: { credits: { decrement: 1 } }
@@ -135,14 +154,14 @@ export default async function routes(server: FastifyInstance) {
         data: {
           userId: targetUserId,
           title: title || 'New Video Project',
-          sourceType: sourceType || 'URL',
-          sourceUrl: sourceUrl,
+          sourceType: normalizedSourceType,
+          sourceUrl: normalizedSourceType === 'URL' ? normalizedSourceUrl : null,
           sourceFileKey: validatedFileKey,
           layoutMode: layoutMode || 'crop_blur',
           aspectRatio: ['9:16', '1:1', '4:5'].includes(aspectRatio) ? aspectRatio : '9:16',
-          clipCount: parseInt(clipCount) || 3,
-          targetDuration: targetDuration || '30-60',
-          searchQuery: searchQuery || null,
+          clipCount: normalizeClipCount(clipCount),
+          targetDuration: normalizeTargetDuration(targetDuration),
+          searchQuery: typeof searchQuery === 'string' ? searchQuery.slice(0, 200) : null,
           aiProvider: aiProvider || null,
           aiModel: aiModel || null,
           status: 'QUEUED',
@@ -153,6 +172,16 @@ export default async function routes(server: FastifyInstance) {
     });
 
     if (txResult.noCredit) {
+      const owner = await prisma.user.findUnique({
+        where: { id: targetUserId },
+        select: { emailVerifiedAt: true }
+      });
+      if (owner && !owner.emailVerifiedAt) {
+        return reply.code(402).send({
+          error: 'Verifikasi email kamu untuk mengaktifkan 2 kredit gratis.',
+          needsEmailVerification: true
+        });
+      }
       return reply.code(402).send({
         error: 'Kredit Anda telah habis (0 Kredit). Silakan lakukan Top-Up atau beli paket di menu Langganan & Tagihan.'
       });
@@ -210,7 +239,7 @@ export default async function routes(server: FastifyInstance) {
 
     let elapsed=0;
     const interval = setInterval(async () => {
-      elapsed+=1000;
+      elapsed+=2000;
       if (elapsed>300000) { clearInterval(interval); try{ reply.raw.end(); }catch(e){} return; }
       try {
         const project = await prisma.project.findUnique({
@@ -231,7 +260,7 @@ export default async function routes(server: FastifyInstance) {
           }
         }
       } catch (e) { /* ignore SSE poll errors */ }
-    }, 1000);
+    }, 2000);
 
     request.raw.on('close', () => {
       clearInterval(interval);
@@ -447,23 +476,14 @@ export default async function routes(server: FastifyInstance) {
     return { success: true, preset };
   });
 
-  server.get('/settings/ai', { preHandler: [authenticate] }, async (request, reply) => {
-    const userId = getUserId(request);
+  server.get('/settings/ai', { preHandler: [authenticate] }, async () => {
     const fs = require('fs');
     const path = require('path');
+    const configPath = path.resolve(__dirname, '../../../ai-config.json');
 
-    const user = await prisma.user.findUnique({ where: { id: userId } });
     let config: any = null;
-    if (user && (user as any).role === 'ADMIN') {
-      const configPath = path.resolve(__dirname, '../../../ai-config.json');
-      if (fs.existsSync(configPath)) {
-        try { config = JSON.parse(fs.readFileSync(configPath, 'utf-8')); } catch (e) {}
-      }
-    } else {
-      const userConfigPath = path.resolve(__dirname, `../../../ai-config_${userId}.json`);
-      if (fs.existsSync(userConfigPath)) {
-        try { config = JSON.parse(fs.readFileSync(userConfigPath, 'utf-8')); } catch (e) {}
-      }
+    if (fs.existsSync(configPath)) {
+      try { config = JSON.parse(fs.readFileSync(configPath, 'utf-8')); } catch (e) {}
     }
 
     // Key server selalu dari env — tidak pernah dikembalikan/ditampilkan ke website
@@ -482,15 +502,12 @@ export default async function routes(server: FastifyInstance) {
   });
 
   server.post('/settings/ai', { preHandler: [authenticate, requireAdmin] }, async (request, reply) => {
-    const { provider, baseUrl, model, systemMessage } = request.body as any;
+    const { provider, model, systemMessage } = request.body as any;
     const userId = getUserId(request);
 
     const fs = require('fs');
     const path = require('path');
-
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    const isAdmin = !!(user && (user as any).role === 'ADMIN');
-    const configPath = path.resolve(__dirname, isAdmin ? '../../../ai-config.json' : `../../../ai-config_${userId}.json`);
+    const configPath = path.resolve(__dirname, '../../../ai-config.json');
 
     let existing: any = {};
     if (fs.existsSync(configPath)) {
@@ -507,11 +524,9 @@ export default async function routes(server: FastifyInstance) {
 
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
 
-    // Admin also gets a per-user copy for backwards compatibility
-    if (isAdmin) {
-      const userConfigPath = path.resolve(__dirname, `../../../ai-config_${userId}.json`);
-      fs.writeFileSync(userConfigPath, JSON.stringify(config, null, 2));
-    }
+    // Worker membaca ai-config_<userId>.json, jadi simpan salinan untuk admin yang menyimpan.
+    const userConfigPath = path.resolve(__dirname, `../../../ai-config_${userId}.json`);
+    fs.writeFileSync(userConfigPath, JSON.stringify(config, null, 2));
 
     return { success: true };
   });
@@ -555,6 +570,12 @@ export default async function routes(server: FastifyInstance) {
     const userId = getUserId(request);
     const clip = await loadOwnedClip(id, userId);
     if (!clip) return reply.code(404).send({ error: 'Clip not found' });
+
+    const lastRun = retranscribeCooldown.get(userId) || 0;
+    if (Date.now() - lastRun < 60_000) {
+      return reply.code(429).send({ error: 'Tunggu 60 detik sebelum transkripsi ulang lagi.' });
+    }
+    retranscribeCooldown.set(userId, Date.now());
 
     try {
       const path = require('path');

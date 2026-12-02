@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { LogOut, Menu, Settings, X } from "lucide-react";
 import { ClipForgeLogo } from "./Logo";
 import ThemeToggle from "./ThemeToggle";
-import { clearAuthSession, getStoredToken, getStoredUser, type AuthUser } from "@/lib/auth";
+import { clearAuthSession, getStoredUser, type AuthUser } from "@/lib/auth";
 
 const links = [
   { href: "#fitur", label: "Fitur" },
@@ -101,9 +101,17 @@ export default function Navbar() {
     setUser(getStoredUser());
   }, []);
 
-  const authed = !!user && !!getStoredToken();
+  const authed = !!user;
 
-  const handleLogout = () => setUser(null);
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch (_e) {
+      /* ignore */
+    }
+    clearAuthSession();
+    setUser(null);
+  };
   return (
     <header className="fixed inset-x-0 top-0 z-50 border-b border-[var(--db-line)] bg-[var(--db-nav)] backdrop-blur-xl">
       <nav className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 lg:px-8">

@@ -77,6 +77,7 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [emailMode, setEmailMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -100,9 +101,8 @@ function LoginContent() {
 
   // If already authenticated, skip login
   useEffect(() => {
-    const token = localStorage.getItem('clipforge_token');
     const user = localStorage.getItem('clipforge_user');
-    if (token && user) {
+    if (user) {
       router.replace('/dashboard');
     }
   }, [router]);
@@ -113,6 +113,9 @@ function LoginContent() {
     if (err) {
       setError(decodeURIComponent(err));
     }
+    if (searchParams.get('verified')) {
+      setNotice('Email berhasil diverifikasi. 2 kredit gratis sudah aktif.');
+    }
   }, [searchParams]);
 
   const executeGoogleAuthWithToken = async (idToken: string) => {
@@ -122,6 +125,7 @@ function LoginContent() {
       const res = await fetch(getApiUrl('/api/auth/google'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ idToken }),
       });
 
@@ -178,46 +182,12 @@ function LoginContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [GOOGLE_CLIENT_ID]);
 
-  const handleGoogleButtonClick = async () => {
+  const handleGoogleButtonClick = () => {
     setLoading(true);
     setError(null);
-    try {
-      const res = await fetch(getApiUrl('/api/auth/google/url'));
-      if (res.ok) {
-        const data = await res.json();
-        if (data.url) {
-          window.location.href = data.url;
-          return;
-        }
-        if (data.error) {
-          throw new Error(data.error);
-        }
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || `Gagal mendapatkan URL Google OAuth (${res.status})`);
-      }
-    } catch (e: unknown) {
-      console.warn('Falling back to client-side redirect', e);
-      const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-      if (!clientId) {
-        setError(e instanceof Error ? e.message : 'Google Client ID belum dikonfigurasi. Hubungi admin. Set NEXT_PUBLIC_GOOGLE_CLIENT_ID di .env');
-        setLoading(false);
-        return;
-      }
-      const redirectUri = `${window.location.origin}/api/auth/callback/google`;
-      const googleAuthUrl =
-        `https://accounts.google.com/o/oauth2/v2/auth?` +
-        `client_id=${clientId}` +
-        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-        `&response_type=code` +
-        `&scope=${encodeURIComponent('openid email profile')}` +
-        `&prompt=select_account` +
-        `&access_type=offline` +
-        `&include_granted_scopes=true`;
-      window.location.href = googleAuthUrl;
-      return;
-    }
-    setLoading(false);
+    // Navigasi top-level lewat rewrite web agar cookie state OAuth tersimpan
+    // di origin yang sama dengan redirect_uri callback.
+    window.location.href = '/api/auth/google/url?redirect=1';
   };
 
   const handleEmailAuth = async () => {
@@ -231,6 +201,7 @@ function LoginContent() {
       const res = await fetch(getApiUrl(emailMode === 'login' ? '/api/auth/login' : '/api/auth/register'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ email, password, ...(emailMode === 'register' && name ? { name } : {}) }),
       });
 
@@ -313,9 +284,15 @@ function LoginContent() {
                 <p className="mt-2 text-sm text-[var(--db-gray)]">
                   {emailMode === 'login'
                     ? 'Masuk untuk lanjut bikin klip viral kamu.'
-                    : 'Daftar gratis, dapatkan 5 kredit untuk 5 proyek.'}
+                    : 'Daftar gratis, dapatkan 2 kredit untuk 2 proyek.'}
                 </p>
               </div>
+
+              {notice && (
+                <div className="mt-6 rounded-xl bg-[#DBF3E8] p-3 text-xs font-semibold text-[#14532D]" role="status">
+                  {notice}
+                </div>
+              )}
 
               {error && (
                 <div className="mt-6 flex items-start gap-2 rounded-xl bg-[#FDE3E1] p-3 text-xs text-[#B42318]" role="alert">
@@ -364,13 +341,21 @@ function LoginContent() {
                   />
                 </div>
 
+                {emailMode === 'login' && (
+                  <div className="text-right">
+                    <Link href="/forgot-password" className="text-xs font-semibold text-[#EA4C89] hover:text-[#C32361]">
+                      Lupa password?
+                    </Link>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={handleEmailAuth}
                   disabled={loading}
                   className="w-full rounded-full bg-[#0D0C22] px-4 py-3.5 text-sm font-extrabold text-white transition-colors hover:bg-[#EA4C89] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {loading ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : emailMode === 'login' ? 'Masuk' : 'Daftar & Dapatkan 5 Kredit'}
+                  {loading ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : emailMode === 'login' ? 'Masuk' : 'Daftar & Dapatkan 2 Kredit'}
                 </button>
               </div>
 

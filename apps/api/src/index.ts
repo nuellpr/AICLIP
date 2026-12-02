@@ -11,13 +11,21 @@ import paymentRoutes from './paymentRoutes';
 import adminRoutes from './adminRoutes';
 
 export function buildServer(opts: { rateLimitMax?: number } = {}): FastifyInstance {
+  // Aktifkan hanya di belakang reverse proxy tepercaya; kalau tidak, X-Forwarded-For bisa dipalsukan.
+  const trustProxy = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
   const server = Fastify({
     logger: true,
+    trustProxy,
   });
 
-  const corsOrigin = process.env.CORS_ORIGIN || '*';
+  const corsOrigin =
+    process.env.CORS_ORIGIN ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    'http://localhost:3000';
+  const corsOrigins = corsOrigin.split(',').map((s) => s.trim()).filter(Boolean);
   server.register(cors, {
-    origin: corsOrigin === '*' ? true : corsOrigin.split(',').map(s => s.trim()),
+    origin: corsOrigins.length === 1 && corsOrigins[0] === '*' ? true : corsOrigins,
+    credentials: true,
   });
 
   server.register(fastifyStatic, {

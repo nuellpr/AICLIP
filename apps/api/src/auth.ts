@@ -1,7 +1,8 @@
 import { FastifyInstance } from 'fastify';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@clipforge/database';
-import { sendWelcomeEmail } from './services/emailService';
+import { sendWelcomeEmail, sendVerificationEmail, sendPasswordResetEmail } from './services/emailService';
 import { authenticate } from './guards';
 
 const BCRYPT_ROUNDS = 10;
@@ -40,21 +41,86 @@ function sanitizeUser(user: any) {
 }
 
 // ---------- Google OAuth helpers ----------
+function getAppUrl() {
+  return (
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.APP_URL ||
+    process.env.WEB_URL ||
+    'http://localhost:3000'
+  ).replace(/\/$/, '');
+}
+
+function authCookie(token: string) {
+  const secure = getAppUrl().startsWith('https') || process.env.NODE_ENV === 'production';
+  return `clipforge_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 60 * 60}${secure ? '; Secure' : ''}`;
+}
+
+function clearAuthCookie() {
+  const secure = getAppUrl().startsWith('https') || process.env.NODE_ENV === 'production';
+  return `clipforge_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`;
+}
+
 function getGoogleConfig() {
   const clientId =
     process.env.GOOGLE_CLIENT_ID ||
     process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
     '';
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
-  const appUrl =
-    (process.env.NEXT_PUBLIC_APP_URL ||
-      process.env.APP_URL ||
-      process.env.WEB_URL ||
-      'http://localhost:3000'
-    ).replace(/\/$/, '');
+  const appUrl = getAppUrl();
   // redirectUri must exactly match the one registered in Google Cloud Console
   const redirectUri = `${appUrl}/api/auth/callback/google`;
   return { clientId, clientSecret, appUrl, redirectUri };
+}
+
+function readCookie(header: string | undefined, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const [key, ...value] = part.trim().split('=');
+    if (key === name) return decodeURIComponent(value.join('='));
+  }
+  return null;
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+function signActionToken(
+  server: FastifyInstance,
+  userId: string,
+  purpose: 'verify-email' | 'reset-password',
+  expiresIn: string
+) {
+  return (server.jwt.sign as any)({ sub: userId, purpose }, { expiresIn });
+}
+
+function verifyActionToken(
+  server: FastifyInstance,
+  token: string,
+  purpose: 'verify-email' | 'reset-password'
+) {
+  const payload = server.jwt.verify(token) as any;
+  if (!payload?.sub || payload.purpose !== purpose) {
+    throw new Error('Token tidak valid');
+  }
+  return payload;
+}
+
+// Verifikasi email sekali saja; trial 2 kredit hanya diberikan pada verifikasi pertama.
+async function markEmailVerifiedAndGrantTrial(userId: string) {
+  const updated = await prisma.user.updateMany({
+    where: { id: userId, emailVerifiedAt: null },
+    data: { emailVerifiedAt: new Date() },
+  });
+  if (updated.count === 1) {
+    await prisma.subscription.upsert({
+      where: { userId },
+      update: { credits: { increment: 2 } },
+      create: { userId, plan: 'FREE', status: 'ACTIVE', credits: 2 },
+    });
+  }
 }
 
 function decodeJwtPayloadUnsafe(idToken: string): any | null {
@@ -178,6 +244,7 @@ async function upsertGoogleUser(opts: {
         name,
         image: picture,
         googleId: googleId || undefined,
+        emailVerifiedAt: new Date(),
       },
     });
 
@@ -198,22 +265,23 @@ async function upsertGoogleUser(opts: {
   }
 
   // Existing user: patch missing fields
+  const needsEmailVerification = !user.emailVerifiedAt;
   const patch: any = {};
   if (googleId && !user.googleId) patch.googleId = googleId;
   if (picture && !user.image) patch.image = picture;
   if (name && !user.name) patch.name = name;
+  if (needsEmailVerification) patch.emailVerifiedAt = new Date();
 
   if (Object.keys(patch).length > 0) {
     user = await prisma.user.update({ where: { id: user.id }, data: patch });
   }
 
-  // Ensure subscription exists
-  const sub = await prisma.subscription.findFirst({ where: { userId: user.id } });
-  if (!sub) {
-    await prisma.subscription.create({
-      data: { userId: user.id, plan: 'FREE', status: 'ACTIVE', credits: 2 },
-    });
-  }
+  // Ensure subscription exists (upsert: aman dari race dengan settlement pembayaran)
+  await prisma.subscription.upsert({
+    where: { userId: user.id },
+    update: needsEmailVerification ? { credits: { increment: 2 } } : {},
+    create: { userId: user.id, plan: 'FREE', status: 'ACTIVE', credits: 2 },
+  });
 
   return user;
 }
@@ -246,20 +314,121 @@ export default async function authRoutes(server: FastifyInstance) {
         },
       });
 
-      // Trial gratis 2 kredit untuk user baru
+      // Trial 2 kredit diberikan setelah email diverifikasi.
       await prisma.subscription.create({
         data: {
           userId: user.id,
           plan: 'FREE',
           status: 'ACTIVE',
-          credits: 2,
+          credits: 0,
         },
       });
 
+      // Kalau SMTP belum diset, jangan kunci user di 0 kredit: verifikasi otomatis.
+      const emailConfigured = !!(process.env.SMTP_USER && process.env.SMTP_PASS);
+      if (emailConfigured) {
+        const verifyToken = signActionToken(server, user.id, 'verify-email', '24h');
+        const verifyUrl = `${getAppUrl()}/api/auth/verify-email?token=${encodeURIComponent(verifyToken)}`;
+        await sendVerificationEmail({
+          toEmail: normalizedEmail,
+          toName: user.name || '',
+          verifyUrl,
+        }).catch((err) => server.log.error(err, 'sendVerificationEmail failed'));
+      } else {
+        server.log.warn('SMTP belum dikonfigurasi: email auto-verified dan 2 kredit trial diberikan.');
+        await markEmailVerifiedAndGrantTrial(user.id);
+      }
+
       const token = server.jwt.sign({ sub: user.id, email: user.email });
-      return reply.code(201).send({ token, user: sanitizeUser(user) });
+      reply.header('Set-Cookie', authCookie(token));
+      return reply
+        .code(201)
+        .send({ token, user: sanitizeUser(user), emailVerificationSent: emailConfigured });
     }
   );
+
+  server.get(
+    '/auth/verify-email',
+    async (request, reply) => {
+      const { token } = request.query as any;
+      const appUrl = getAppUrl();
+      if (!token || typeof token !== 'string') {
+        return reply.redirect(`${appUrl}/login?error=${encodeURIComponent('Link verifikasi tidak valid')}`);
+      }
+      try {
+        const payload = verifyActionToken(server, token, 'verify-email');
+        const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+        if (!user) throw new Error('User tidak ditemukan');
+        await markEmailVerifiedAndGrantTrial(user.id);
+        return reply.redirect(`${appUrl}/login?verified=1`);
+      } catch {
+        return reply.redirect(
+          `${appUrl}/login?error=${encodeURIComponent('Link verifikasi tidak valid atau sudah kedaluwarsa')}`
+        );
+      }
+    }
+  );
+
+  server.post(
+    '/auth/resend-verification',
+    { preHandler: [authenticate] },
+    async (request, reply) => {
+      const { sub } = request.user as any;
+      const user = await prisma.user.findUnique({ where: { id: sub } });
+      if (!user) return reply.code(404).send({ error: 'User tidak ditemukan' });
+      if (user.emailVerifiedAt) return { ok: true, alreadyVerified: true };
+
+      const verifyToken = signActionToken(server, user.id, 'verify-email', '24h');
+      const verifyUrl = `${getAppUrl()}/api/auth/verify-email?token=${encodeURIComponent(verifyToken)}`;
+      await sendVerificationEmail({
+        toEmail: user.email,
+        toName: user.name || '',
+        verifyUrl,
+      }).catch((err) => server.log.error(err, 'sendVerificationEmail failed'));
+      return { ok: true };
+    }
+  );
+
+  server.post('/auth/forgot-password', async (request) => {
+    const { email } = request.body as any;
+    if (email && typeof email === 'string' && email.includes('@')) {
+      const user = await prisma.user.findUnique({
+        where: { email: email.trim().toLowerCase() },
+      });
+      if (user?.password) {
+        const resetToken = signActionToken(server, user.id, 'reset-password', '30m');
+        const resetUrl = `${getAppUrl()}/reset-password?token=${encodeURIComponent(resetToken)}`;
+        await sendPasswordResetEmail({
+          toEmail: user.email,
+          toName: user.name || '',
+          resetUrl,
+        }).catch((err) => server.log.error(err, 'sendPasswordResetEmail failed'));
+      }
+    }
+    // Selalu sukses agar email terdaftar tidak bisa ditebak.
+    return { ok: true };
+  });
+
+  server.post('/auth/reset-password', async (request, reply) => {
+    const { token, password } = request.body as any;
+    if (!token || typeof token !== 'string') {
+      return reply.code(400).send({ error: 'Token reset tidak valid' });
+    }
+    if (!password || typeof password !== 'string' || password.length < 8) {
+      return reply.code(400).send({ error: 'Password minimal 8 karakter' });
+    }
+    try {
+      const payload = verifyActionToken(server, token, 'reset-password');
+      const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+      if (!user) throw new Error('User tidak ditemukan');
+      const hashed = await bcrypt.hash(password, BCRYPT_ROUNDS);
+      await prisma.user.update({ where: { id: user.id }, data: { password: hashed } });
+      await markEmailVerifiedAndGrantTrial(user.id);
+      return { ok: true };
+    } catch {
+      return reply.code(400).send({ error: 'Link reset tidak valid atau sudah kedaluwarsa' });
+    }
+  });
 
   server.post(
     '/auth/login',
@@ -288,9 +457,15 @@ export default async function authRoutes(server: FastifyInstance) {
 
       clearLoginAttempts(lockKey);
       const token = server.jwt.sign({ sub: user.id, email: user.email });
+      reply.header('Set-Cookie', authCookie(token));
       return { token, user: sanitizeUser(user) };
     }
   );
+
+  server.post('/auth/logout', async (_request, reply) => {
+    reply.header('Set-Cookie', clearAuthCookie());
+    return { ok: true };
+  });
 
   server.get(
     '/auth/me',
@@ -452,6 +627,7 @@ export default async function authRoutes(server: FastifyInstance) {
       try {
         const user = await upsertGoogleUser({ email, name, picture, googleId });
         const token = server.jwt.sign({ sub: user.id, email: user.email });
+        reply.header('Set-Cookie', authCookie(token));
         return { token, user: sanitizeUser(user) };
       } catch (e: any) {
         server.log.error(e, 'upsertGoogleUser failed');
@@ -462,17 +638,22 @@ export default async function authRoutes(server: FastifyInstance) {
 
   // GET /api/auth/google/url -> return Authorization URL for redirect flow
   server.get('/auth/google/url', async (request, reply) => {
-    const { clientId, redirectUri } = getGoogleConfig();
+    const { clientId, redirectUri, appUrl } = getGoogleConfig();
+    const wantRedirect = (request.query as any)?.redirect === '1';
 
     if (!clientId) {
-      return reply.code(500).send({
-        error: 'GOOGLE_CLIENT_ID belum dikonfigurasi. Set GOOGLE_CLIENT_ID / NEXT_PUBLIC_GOOGLE_CLIENT_ID di .env',
-      });
+      const message = 'GOOGLE_CLIENT_ID belum dikonfigurasi. Set GOOGLE_CLIENT_ID / NEXT_PUBLIC_GOOGLE_CLIENT_ID di .env';
+      if (wantRedirect) return reply.redirect(`${appUrl}/login?error=${encodeURIComponent(message)}`);
+      return reply.code(500).send({ error: message });
     }
 
-    // Use state for CSRF (simple random, not stored server-side for MVP)
-    // For production, store in cookie/session.
-    const state = (Math.random().toString(36).substring(2) + Date.now().toString(36)).substring(0, 24);
+    // State diikat ke browser lewat cookie HttpOnly; callback wajib cocok.
+    const state = crypto.randomBytes(24).toString('hex');
+    const secure = appUrl.startsWith('https');
+    reply.header(
+      'Set-Cookie',
+      `oauth_state=${state}; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=600${secure ? '; Secure' : ''}`
+    );
 
     const params = new URLSearchParams({
       client_id: clientId,
@@ -487,6 +668,7 @@ export default async function authRoutes(server: FastifyInstance) {
 
     const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 
+    if (wantRedirect) return reply.redirect(googleAuthUrl);
     return { url: googleAuthUrl, redirectUri, state };
   });
 
@@ -495,6 +677,11 @@ export default async function authRoutes(server: FastifyInstance) {
     const query = request.query as { code?: string; state?: string; error?: string; error_description?: string };
     const { code, error, error_description } = query;
     const { clientId, clientSecret, appUrl, redirectUri } = getGoogleConfig();
+    const secure = appUrl.startsWith('https');
+    reply.header(
+      'Set-Cookie',
+      `oauth_state=; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=0${secure ? '; Secure' : ''}`
+    );
 
     if (error) {
       server.log.warn({ error, error_description }, 'Google OAuth returned error');
@@ -511,6 +698,14 @@ export default async function authRoutes(server: FastifyInstance) {
     if (!clientSecret) {
       return reply.redirect(
         `${appUrl}/login?error=${encodeURIComponent('GOOGLE_CLIENT_SECRET belum dikonfigurasi di server. Set di .env api')}`
+      );
+    }
+
+    const cookieState = readCookie(request.headers.cookie, 'oauth_state');
+    if (!query.state || !cookieState || !safeEqual(query.state, cookieState)) {
+      server.log.warn({ hasState: !!query.state, hasCookie: !!cookieState }, 'Google OAuth state mismatch');
+      return reply.redirect(
+        `${appUrl}/login?error=${encodeURIComponent('Sesi login Google kedaluwarsa. Silakan coba lagi.')}`
       );
     }
 
@@ -580,10 +775,9 @@ export default async function authRoutes(server: FastifyInstance) {
 
       const user = await upsertGoogleUser({ email, name, picture, googleId });
       const jwtToken = server.jwt.sign({ sub: user.id, email: user.email });
-      // NOTE: Jangan masukkan user JSON ke URL redirect — image bisa data-URL base64
-      // ratusan KB sehingga Location header melebihi buffer nginx (upstream sent too big header).
-      // Web callback page akan fetch /auth/me dengan bearer token saja.
-      return reply.redirect(`${appUrl}/auth/callback?token=${encodeURIComponent(jwtToken)}`);
+      reply.header('Set-Cookie', authCookie(jwtToken));
+      // Cookie HttpOnly sudah diset; jangan taruh token di URL.
+      return reply.redirect(`${appUrl}/auth/callback`);
     } catch (e: any) {
       server.log.error({ err: e.message, stack: e.stack }, 'Google OAuth callback error');
       return reply.redirect(`${appUrl}/login?error=${encodeURIComponent('Gagal autentikasi Google: ' + e.message)}`);

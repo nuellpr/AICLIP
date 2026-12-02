@@ -19,6 +19,7 @@ export default function NewProjectPage() {
   const [aspectRatio, setAspectRatio] = useState("9:16");
   const [clipCount, setClipCount] = useState(3);
   const [targetDuration, setTargetDuration] = useState("30-60");
+  const [language, setLanguage] = useState("id");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedAiModel, setSelectedAiModel] = useState("");
 
@@ -47,6 +48,7 @@ export default function NewProjectPage() {
         aspectRatio: aspectRatio,
         clipCount: clipCount,
         targetDuration: targetDuration,
+        language: language,
         searchQuery: searchQuery,
         aiProvider: selectedAiModel ? selectedAiModel.split(':')[0] : null,
         aiModel: selectedAiModel ? selectedAiModel.split(':')[1] : null,
@@ -101,6 +103,18 @@ export default function NewProjectPage() {
       {error && (
         <MotionDiv initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="bg-[#FDE3E1] text-[#B91C1C] px-5 py-4 rounded-xl font-semibold">
           {error}
+          {error.toLowerCase().includes('verifikasi email') && (
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await apiFetch('/api/auth/resend-verification', { method: 'POST' });
+                setError(res.ok ? 'Link verifikasi sudah dikirim. Cek inbox dan spam.' : 'Gagal mengirim link verifikasi.');
+              }}
+              className="ml-2 underline"
+            >
+              Kirim ulang link
+            </button>
+          )}
         </MotionDiv>
       )}
 
@@ -299,7 +313,11 @@ export default function NewProjectPage() {
         <div className="grid gap-8 md:grid-cols-2">
           <div className="glass-card p-5 rounded-xl">
             <label className="block text-sm font-bold text-[var(--ink)] mb-3 uppercase tracking-wider">Bahasa Utama</label>
-            <select className="w-full rounded-xl border border-transparent bg-[var(--db-cream)] px-4 py-3.5 text-[var(--ink)] font-medium focus:border-[#EA4C89] focus:outline-none focus:ring-1 focus:ring-[#EA4C89] cursor-pointer">
+            <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              className="w-full rounded-xl border border-transparent bg-[var(--db-cream)] px-4 py-3.5 text-[var(--ink)] font-medium focus:border-[#EA4C89] focus:outline-none focus:ring-1 focus:ring-[#EA4C89] cursor-pointer"
+            >
               <option value="id">Indonesia</option>
               <option value="en">English</option>
             </select>

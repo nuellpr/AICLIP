@@ -230,7 +230,7 @@ export default function BillingPage() {
               </span>
             </div>
             <p className="text-4xl sm:text-5xl font-black text-[var(--ink)] mt-2">
-              {subscription?.credits ?? 5} <span className="text-lg font-bold text-[var(--db-gray)]">Kredit AI Tersisa</span>
+              {subscription?.credits ?? 0} <span className="text-lg font-bold text-[var(--db-gray)]">Kredit AI Tersisa</span>
             </p>
             <p className="text-xs text-[var(--db-gray)] mt-2">
               1 Kredit = 1 Proyek (1 URL YouTube menghasilkan 3 klip viral).

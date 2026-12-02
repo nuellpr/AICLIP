@@ -23,8 +23,10 @@ beforeAll(async () => {
   token = reg.json().token;
   userId = reg.json().user.id;
 
-  await prisma.subscription.create({
-    data: { userId, plan: 'PRO', status: 'ACTIVE', credits: 100 },
+  await prisma.subscription.upsert({
+    where: { userId },
+    update: { credits: 100 },
+    create: { userId, plan: 'PRO', status: 'ACTIVE', credits: 100 },
   });
 });
 

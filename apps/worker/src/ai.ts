@@ -25,6 +25,18 @@ export function sanitizeClips(rawClips: any[]): any[] {
   return kept;
 }
 
+// AI kadang memberi endTime melewati durasi video; potong agar render tidak gagal.
+export function clampClipsToDuration(clips: any[], durationSec: number): any[] {
+  if (!Number.isFinite(durationSec) || durationSec <= 0) return clips;
+  return clips
+    .map((c) => ({
+      ...c,
+      startTime: Math.max(0, Number(c.startTime) || 0),
+      endTime: Math.min(Number(c.endTime) || 0, durationSec),
+    }))
+    .filter((c) => c.endTime > c.startTime);
+}
+
 export const MAX_VTT_CHARS = 4000;
 
 export function limitVttContent(vttContent: string, maxChars: number = MAX_VTT_CHARS): string {

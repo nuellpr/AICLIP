@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { limitVttContent, getVttWindow, MAX_VTT_CHARS, sanitizeClips } from '../src/ai';
+import { limitVttContent, getVttWindow, MAX_VTT_CHARS, sanitizeClips, clampClipsToDuration } from '../src/ai';
 
 const validClip = {
   title: 'Judul klip viral',
@@ -110,5 +110,23 @@ describe('sanitizeClips', () => {
   it('returns an empty array for no usable clips', () => {
     expect(sanitizeClips([])).toEqual([]);
     expect(sanitizeClips([null, undefined, {}])).toEqual([]);
+  });
+});
+
+describe('clampClipsToDuration', () => {
+  it('cuts clip ends at the source duration', () => {
+    const out = clampClipsToDuration([{ ...validClip, startTime: 10, endTime: 90 }], 60);
+    expect(out).toHaveLength(1);
+    expect(out[0].endTime).toBe(60);
+  });
+
+  it('drops clips that start after the video ends', () => {
+    const out = clampClipsToDuration([{ ...validClip, startTime: 70, endTime: 90 }], 60);
+    expect(out).toHaveLength(0);
+  });
+
+  it('leaves clips untouched when duration is unknown', () => {
+    const clips = [{ ...validClip, startTime: 10, endTime: 90 }];
+    expect(clampClipsToDuration(clips, 0)).toEqual(clips);
   });
 });
