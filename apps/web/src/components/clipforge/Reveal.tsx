@@ -1,24 +1,12 @@
 "use client";
 
-import { motion } from "framer-motion";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-const EASE: [number, number, number, number] = [0.21, 0.47, 0.32, 0.98];
-
-export const fadeUp = {
-  hidden: { opacity: 0, y: 28 },
-  show: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.55, ease: EASE },
-  },
-};
-
-export const stagger = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.12 } },
-};
-
+/**
+ * Animasi masuk saat elemen terlihat. Elemen yang sudah ada di viewport
+ * dianimasikan saat load; elemen di bawah fold menunggu sampai di-scroll.
+ * Tanpa JS / reduced-motion, konten tetap terlihat.
+ */
 export function Reveal({
   children,
   delay = 0,
@@ -28,15 +16,40 @@ export function Reveal({
   delay?: number;
   className?: string;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // "load" = animasi saat load (default, aman tanpa JS), "hidden" = menunggu scroll.
+  const [phase, setPhase] = useState<"load" | "hidden" | "shown">("load");
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Animasi tetap aktif walau OS melaporkan reduce-motion (permintaan pemilik).
+    if (typeof IntersectionObserver === "undefined") return;
+
+    // Sudah terlihat (atau hampir): biarkan animasi load berjalan.
+    if (el.getBoundingClientRect().top < window.innerHeight * 0.9) return;
+
+    setPhase("hidden");
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setPhase("shown");
+          io.disconnect();
+        }
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 28 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.18 }}
-      transition={{ duration: 0.55, ease: [0.21, 0.47, 0.32, 0.98], delay }}
-      className={className}
+    <div
+      ref={ref}
+      className={`${phase === "hidden" ? "cf-wait" : "cf-rise"} ${className}`}
+      style={delay ? { animationDelay: `${delay}s` } : undefined}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }

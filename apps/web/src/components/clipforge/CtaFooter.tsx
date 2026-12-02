@@ -1,59 +1,94 @@
-"use client";
-
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Reveal } from "./Reveal";
 import { ClipForgeLogo } from "./Logo";
 
+const columns = [
+  {
+    title: "Produk",
+    links: [
+      { label: "Fitur", href: "#fitur" },
+      { label: "Cara Kerja", href: "#cara-kerja" },
+      { label: "Gaya Subtitle", href: "#gaya-subtitle" },
+      { label: "Harga", href: "#harga" },
+    ],
+  },
+  {
+    title: "Perusahaan",
+    links: [
+      { label: "Syarat Layanan", href: "/terms" },
+      { label: "Kebijakan Privasi", href: "/privacy" },
+    ],
+  },
+  {
+    title: "Bantuan",
+    links: [
+      { label: "Pusat Bantuan", href: "/bantuan" },
+      { label: "support@forgeai.web.id", href: "mailto:support@forgeai.web.id" },
+    ],
+  },
+];
+
 export default function CtaFooter() {
   return (
     <>
       <section className="relative px-5 pb-24 lg:px-8">
-        <Reveal className="mx-auto max-w-5xl">
-          <div className="relative overflow-hidden rounded-[2rem] bg-[#0D0C22] p-10 text-center sm:p-16">
-            <div className="cf-blob-1 pointer-events-none absolute -top-24 -left-16 h-64 w-64 rounded-full bg-[#EA4C89]/25 blur-[90px]" aria-hidden="true" />
-            <div className="cf-blob-2 pointer-events-none absolute -right-16 -bottom-24 h-72 w-72 rounded-full bg-[#E7E4F9]/20 blur-[100px]" aria-hidden="true" />
-            <div className="cf-blob-3 pointer-events-none absolute top-1/3 left-1/2 h-52 w-52 rounded-full bg-[#EA4C89]/15 blur-[80px]" aria-hidden="true" />
-            <h2 className="relative text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
-              Siap Mengubah Konten Anda Menjadi{" "}
-              <span className="text-[#EA4C89]">Viral?</span>
+        <Reveal className="mx-auto max-w-6xl">
+          <div className="relative overflow-hidden rounded-[32px] bg-[linear-gradient(100deg,#FF7AB6_0%,#EA4C89_38%,#8B5CF6_100%)] px-6 py-16 text-center sm:px-12 sm:py-20">
+            <div aria-hidden="true" className="cf-noise pointer-events-none absolute inset-0" />
+            <div aria-hidden="true" className="pointer-events-none absolute -top-24 -left-16 h-64 w-64 rounded-full bg-white/30 blur-[90px]" />
+            <div aria-hidden="true" className="pointer-events-none absolute -right-16 -bottom-24 h-72 w-72 rounded-full bg-[#07060B]/25 blur-[100px]" />
+
+            <h2 className="relative mx-auto max-w-3xl text-3xl leading-tight font-extrabold tracking-[-0.03em] text-[#0B0710] sm:text-5xl">
+              Video berikutnya bisa jadi 10 klip.
             </h2>
-            <p className="relative mx-auto mt-4 max-w-xl text-white/70">
-              Mulai proyek pertama Anda dan lihat sendiri 10 menit video jadi puluhan
-              klip siap upload, gratis tanpa kartu kredit.
-            </p>
             <Link
               href="/login"
-              className="cf-cta-pulse relative mt-8 inline-flex items-center gap-2 rounded-full bg-[#EA4C89] px-8 py-4 text-base font-bold text-white transition-all duration-300 hover:scale-[1.03] hover:bg-[#C32361]"
+              className="group relative mt-8 inline-flex items-center gap-2 rounded-full bg-[#0B0710] px-7 py-3.5 text-sm font-bold text-[#F5F3EF] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#1A1030] sm:text-base"
             >
-              Mulai Buat Proyek Pertama
-              <ArrowRight size={18} />
+              Mulai Gratis Sekarang
+              <ArrowRight size={18} className="transition-transform duration-300 group-hover:translate-x-1" />
             </Link>
           </div>
         </Reveal>
       </section>
 
-      <footer className="border-t border-[var(--db-line)] bg-[var(--db-panel)]">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-5 py-8 sm:flex-row lg:px-8">
-          <div className="flex items-center gap-2.5">
-            <ClipForgeLogo compact size="sm" />
-            <span className="text-sm font-semibold text-[var(--ink)]">ClipForge AI</span>
-          </div>
-          <div className="flex flex-col items-center gap-2 sm:flex-row sm:gap-4">
-            <p className="text-xs text-[var(--db-gray)]">
-              © 2026 ClipForge AI · Auto Viral Clipping. All rights reserved.
-            </p>
-            <div className="flex items-center gap-4 text-xs text-[var(--db-gray)]">
-              <Link href="/bantuan" className="transition-colors hover:text-[#EA4C89]">
-                Bantuan
+      <footer className="border-t border-[var(--db-line)] bg-[#07060B]">
+        <div className="mx-auto max-w-7xl px-5 py-14 lg:px-8">
+          <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
+            <div>
+              <Link href="/home" aria-label="ClipForge AI — beranda">
+                <ClipForgeLogo tone="light" size="lg" />
               </Link>
-              <Link href="/terms" className="transition-colors hover:text-[#EA4C89]">
-                Syarat Layanan
-              </Link>
-              <Link href="/privacy" className="transition-colors hover:text-[#EA4C89]">
-                Kebijakan Privasi
-              </Link>
+              <p className="mt-4 max-w-xs text-sm leading-relaxed text-[var(--db-gray)]">
+                Auto-clipping AI untuk kreator Indonesia. Ubah video panjang jadi
+                klip siap posting.
+              </p>
             </div>
+
+            {columns.map((c) => (
+              <div key={c.title}>
+                <h3 className="text-xs font-bold tracking-[0.18em] text-[var(--ink)] uppercase">
+                  {c.title}
+                </h3>
+                <ul className="mt-4 space-y-2.5">
+                  {c.links.map((l) => (
+                    <li key={l.label}>
+                      <Link
+                        href={l.href}
+                        className="text-sm text-[var(--db-gray)] transition-colors hover:text-[#EA4C89]"
+                      >
+                        {l.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-12 border-t border-[var(--db-line)] pt-6 text-xs text-[var(--db-gray)]">
+            © 2026 ClipForge AI
           </div>
         </div>
       </footer>

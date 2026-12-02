@@ -1,8 +1,6 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { motion } from "framer-motion";
-import { fadeUp } from "./Reveal";
 
 const faqs = [
   {
@@ -27,30 +25,21 @@ export default function Faq() {
   return (
     <section id="faq" className="relative py-24 lg:py-32">
       <div className="mx-auto max-w-3xl px-5 lg:px-8">
-        <motion.div
-          variants={fadeUp}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, amount: 0.2 }}
-          className="mb-12 text-center"
-        >
+        <div className="cf-rise mb-12 text-center">
           <div className="mb-4 text-xs font-semibold tracking-[0.2em] text-[#EA4C89] uppercase">
             FAQ
           </div>
           <h2 className="text-3xl font-extrabold tracking-tight text-[var(--ink)] sm:text-4xl">
             Pertanyaan yang Sering Ditanya
           </h2>
-        </motion.div>
+        </div>
 
         <div className="space-y-3">
           {faqs.map((f, i) => (
-            <motion.details
+            <details
               key={f.q}
-              initial={{ opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.4, delay: i * 0.06 }}
-              className="group rounded-2xl border border-[var(--db-line)] bg-[var(--db-panel)] shadow-[0_6px_20px_-8px_rgba(13,12,34,0.08)] transition-colors duration-300 open:border-[#EA4C89] hover:border-black/15"
+              style={{ animationDelay: `${i * 0.06}s` }}
+              className="cf-rise group rounded-2xl border border-[var(--db-line)] bg-[var(--db-panel)] shadow-[0_6px_20px_-8px_rgba(13,12,34,0.08)] transition-colors duration-300 open:border-[#EA4C89] hover:border-black/15"
             >
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-5 text-sm font-semibold text-[var(--ink)] [&::-webkit-details-marker]:hidden">
                 {f.q}
@@ -60,7 +49,7 @@ export default function Faq() {
                 />
               </summary>
               <p className="px-6 pb-5 text-sm leading-relaxed text-[var(--db-gray)]">{f.a}</p>
-            </motion.details>
+            </details>
           ))}
         </div>
       </div>

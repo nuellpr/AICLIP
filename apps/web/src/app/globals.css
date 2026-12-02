@@ -186,15 +186,10 @@ p {
   100% { transform: translateX(-50%); }
 }
 .cf-marquee-track {
-  animation: cf-marquee 30s linear infinite;
+  animation: cf-marquee 34s linear infinite;
 }
-/* Landing /home: paksa animasi tetap jalan walau OS reduced-motion (user minta animasi terlihat) */
 @media (prefers-reduced-motion: reduce) {
-  .cf-marquee-track { animation: cf-marquee 30s linear infinite !important; }
-  .cf-blob-1 { animation: cf-aurora 9s ease-in-out infinite !important; }
-  .cf-blob-2 { animation: cf-aurora 11s ease-in-out infinite reverse !important; }
-  .cf-blob-3 { animation: cf-aurora 13s ease-in-out infinite !important; }
-  .cf-cta-pulse { animation: cf-pulse 2.4s ease-in-out infinite !important; }
+  .cf-marquee-track { animation: none; }
 }
 @keyframes cf-aurora {
   0%, 100% { transform: translate(0, 0) scale(1); }
@@ -320,7 +315,147 @@ p {
   -webkit-text-fill-color: transparent;
 }
 
-/* Logo: teks abu gelap pada aset PNG tak terbaca di dark mode — cerahkan, ikon biru tetap berwarna */
-.dark img[alt="ClipForge AI"] {
+/* Logo aset terang (logo-cf-wide-light.png) tidak perlu filter di dark mode */
+.dark img[alt="ClipForge AI"]:not(.cf-logo-light) {
   filter: brightness(1.75) saturate(1.1);
+}
+
+/* ============ LANDING (dark-only, scope .cf-landing) ============
+   Nilai token global sengaja tidak diubah agar dashboard/billing/login/settings tetap aman. */
+.cf-landing {
+  --background: #07060B;
+  --foreground: #F5F3EF;
+  --ink: #F5F3EF;
+  --db-panel: #07060B;
+  --db-cream: #12111A;
+  --db-line: #26242F;
+  --db-gray: #9A96A8;
+  --db-hover: rgba(255, 255, 255, 0.06);
+  --db-nav: rgba(7, 6, 11, 0.72);
+  --db-lavender: #1D1830;
+  --db-mint: #10281F;
+  --db-butter: #2A2412;
+  --db-peach: #2C1520;
+  --cf-card: #14131D;
+  --cf-pink: #EA4C89;
+  --cf-violet: #7C3AED;
+  --cf-mint: #6EE7B7;
+  --cf-grad: linear-gradient(90deg, #FF7AB6, #8B5CF6);
+  background: var(--db-panel);
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+.cf-landing .text-gradient {
+  background: var(--cf-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+.cf-landing .cf-card {
+  background: var(--cf-card);
+  border: 1px solid var(--db-line);
+  border-radius: 1.25rem;
+  transition:
+    border-color 0.3s ease,
+    transform 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+.cf-landing .cf-card:hover {
+  border-color: rgba(234, 76, 137, 0.45);
+  transform: translateY(-4px);
+  box-shadow: 0 24px 60px -28px rgba(234, 76, 137, 0.55);
+}
+
+.cf-landing .cf-glass {
+  background: rgba(18, 17, 26, 0.72);
+  border: 1px solid var(--db-line);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.cf-landing .cf-btn-grad {
+  background: var(--cf-grad);
+  color: #0B0710;
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease,
+    filter 0.25s ease;
+}
+
+.cf-landing .cf-btn-grad:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 16px 34px -14px rgba(234, 76, 137, 0.7);
+}
+
+/* Judul hero: 48px mobile, 84px desktop, dua baris utuh */
+.cf-hero-title {
+  font-size: 48px;
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+}
+@media (min-width: 640px) {
+  .cf-hero-title { font-size: 60px; }
+}
+@media (min-width: 1024px) {
+  .cf-hero-title { font-size: 68px; }
+}
+@media (min-width: 1280px) {
+  .cf-hero-title { font-size: 76px; white-space: nowrap; }
+}
+@media (min-width: 1400px) {
+  .cf-hero-title { font-size: 84px; }
+}
+
+/* Entrance animation berbasis CSS: konten tetap terlihat walau JS/hidrasi gagal. */
+@keyframes cf-rise {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: none; }
+}
+.cf-landing .cf-rise {
+  animation: cf-rise 0.7s cubic-bezier(0.21, 0.47, 0.32, 0.98) both;
+}
+.cf-landing .cf-d1 { animation-delay: 0.08s; }
+.cf-landing .cf-d2 { animation-delay: 0.16s; }
+.cf-landing .cf-d3 { animation-delay: 0.24s; }
+.cf-landing .cf-d4 { animation-delay: 0.32s; }
+.cf-landing .cf-d5 { animation-delay: 0.4s; }
+.cf-landing .cf-d6 { animation-delay: 0.48s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cf-landing .cf-rise { animation: none; opacity: 1; transform: none; }
+}
+
+.cf-landing .cf-hero-glow {
+  background:
+    radial-gradient(closest-side, rgba(234, 76, 137, 0.26), rgba(124, 58, 237, 0.16), transparent 72%);
+  filter: blur(110px);
+}
+
+.cf-landing .cf-noise {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  opacity: 0.18;
+  mix-blend-mode: overlay;
+}
+
+/* Scroll reveal: elemen hanya disembunyikan setelah JS menandainya di bawah fold. */
+.cf-landing .cf-wait {
+  opacity: 0;
+  transform: translateY(28px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cf-landing .cf-wait {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* Animasi landing tetap aktif walau OS melaporkan reduce-motion (permintaan pemilik). */
+@media (prefers-reduced-motion: reduce) {
+  .cf-landing .cf-rise { animation: cf-rise 0.7s cubic-bezier(0.21, 0.47, 0.32, 0.98) both !important; }
+  .cf-landing .cf-marquee-track { animation: cf-marquee 34s linear infinite !important; }
+  .cf-landing .cf-wait { opacity: 0; transform: translateY(28px); }
 }

@@ -1,74 +1,23 @@
-"use client";
-
-import {
-  Scissors,
-  Zap,
-  LayoutGrid,
-  Flame,
-  Languages,
-  Cpu,
-  ArrowUpRight,
-} from "lucide-react";
-import { motion } from "framer-motion";
-import { fadeUp } from "./Reveal";
+import { Reveal } from "./Reveal";
 
 const features = [
   {
-    icon: Scissors,
-    title: "AI Auto-Clipping",
-    desc: "Otomatis memotong video panjang menjadi puluhan klip pendek, bagian paling menarik hingga hook, tanpa perlu riset manual menit per menit.",
-    span: "lg:col-span-2",
-    iconBg: "bg-[var(--db-lavender)]",
-    extra: (
-      <div className="mt-6 flex items-end gap-1.5" aria-hidden="true">
-        {[35, 60, 45, 80, 50, 90, 65, 40, 75, 55, 85, 62, 45, 70].map((h, i) => (
-          <motion.div
-            key={i}
-            className="w-full origin-bottom rounded-t-md bg-gradient-to-t from-[#EA4C89]/40 to-[#EA4C89]/80 transition-colors duration-300 group-hover:from-[#EA4C89]/60 group-hover:to-[#EA4C89]"
-            style={{ height: `${h}%` }}
-            animate={{ scaleY: [0.45, 1, 0.6, 0.95, 0.45] }}
-            transition={{ duration: 2.2 + (i % 5) * 0.3, repeat: Infinity, ease: "easeInOut", delay: i * 0.08 }}
-          />
-        ))}
-      </div>
-    ),
+    n: "01",
+    title: "AI Highlight Scoring",
+    desc: "Skor 4 dimensi — hook 35%, emosi 25%, kejelasan 20%, loop 20% — jadi kamu tahu klip mana yang layak posting.",
+    accent: "#EA4C89",
   },
   {
-    icon: Flame,
-    title: "Skor Momen Viral",
-    desc: "Setiap momen dinilai 0-100 dari pembicaraan, energi & hook, AI pilih yang paling berpotensi viral.",
-    iconBg: "bg-[var(--db-mint)]",
-    extra: (
-      <div className="mt-5 text-center">
-        <div className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-[#FDE3E1] px-3.5 py-1.5 text-sm font-extrabold text-[#C32361]">
-          <Flame size={14} /> 92/100
-        </div>
-      </div>
-    ),
+    n: "02",
+    title: "14 Gaya Subtitle",
+    desc: "Subtitle siap pakai dari Hormozi sampai bilingual, tinggal pilih.",
+    accent: "#7C3AED",
   },
   {
-    icon: Zap,
-    title: "Karaoke Subtitle Animasi",
-    desc: "Subtitle word-by-word mengikuti suara, lengkap dengan preset Hormozi dan efek karaoke neon.",
-    iconBg: "bg-[var(--db-butter)]",
-  },
-  {
-    icon: LayoutGrid,
-    title: "Beragam Mode Layout 9:16",
-    desc: "Auto-reframe mengikuti wajah, plus mode teks dan split-screen, hasil tetap sharp di semua rasio 9:16.",
-    iconBg: "bg-[var(--db-peach)]",
-  },
-  {
-    icon: Languages,
-    title: "Dukungan Bahasa Indonesia",
-    desc: "Transcribe & subtitle akurat untuk konten Bahasa Indonesia, 99.4% akurasi word-level.",
-    iconBg: "bg-[var(--db-lavender)]",
-  },
-  {
-    icon: Cpu,
-    title: "Multi Model AI Provider",
-    desc: "Beberapa model AI terbaik bisa dipilih sesuai kebutuhan, kualitas, kecepatan, atau hemat biaya.",
-    iconBg: "bg-[var(--db-cream)]",
+    n: "03",
+    title: "Auto-Reframe 9:16",
+    desc: "Subjek selalu di tengah frame, otomatis per shot.",
+    accent: "#6EE7B7",
   },
 ];
 
@@ -76,50 +25,37 @@ export default function Features() {
   return (
     <section id="fitur" className="relative py-24 lg:py-32">
       <div className="mx-auto max-w-7xl px-5 lg:px-8">
-        <motion.div
-          variants={fadeUp}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, amount: 0.2 }}
-          className="mx-auto mb-16 max-w-2xl text-center"
-        >
-          <div className="mb-4 text-xs font-semibold tracking-[0.2em] text-[#EA4C89] uppercase">
+        <Reveal className="mx-auto mb-14 max-w-3xl text-center">
+          <div className="mb-4 text-xs font-bold tracking-[0.24em] text-[#EA4C89] uppercase">
             Fitur
           </div>
-          <h2 className="text-3xl font-extrabold tracking-tight text-[var(--ink)] sm:text-5xl">
-            Semua yang Kamu Butuhkan, <span className="text-[#EA4C89]">Otomatis</span>
+          <h2 className="text-3xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-5xl">
+            Semua yang bikin klip kamu{" "}
+            <span className="text-gradient">berhenti di-scroll</span>
           </h2>
-          <p className="mt-4 text-[var(--db-gray)]">
-            Enam kekuatan utama di balik setiap klip viral buatan ClipForge AI.
-          </p>
-        </motion.div>
+        </Reveal>
 
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 md:grid-cols-3">
           {features.map((f, i) => (
-            <motion.div
-              key={f.title}
-              initial={{ opacity: 0, y: 28 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.15 }}
-              transition={{ duration: 0.5, delay: (i % 3) * 0.1, ease: [0.21, 0.47, 0.32, 0.98] }}
-              className={`glass-card group relative flex flex-col overflow-hidden rounded-2xl p-6 transition-all duration-300 hover:-translate-y-1.5 ${f.span ?? ""}`}
-            >
-              <div
-                className={`relative flex h-12 w-12 items-center justify-center rounded-xl ${f.iconBg} text-[var(--ink)] transition-transform duration-300 group-hover:rotate-[-8deg] group-hover:scale-110`}
-              >
-                <f.icon size={23} />
-              </div>
-              <h3 className="relative mt-4 text-lg font-bold text-[var(--ink)]">{f.title}</h3>
-              <p className="relative mt-2 flex-1 text-sm leading-relaxed text-[var(--db-gray)]">
-                {f.desc}
-              </p>
-              {f.extra && <div className="relative">{f.extra}</div>}
-
-              <ArrowUpRight
-                size={18}
-                className="absolute top-5 right-5 text-[#EA4C89] opacity-0 transition-all duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
-              />
-            </motion.div>
+            <Reveal key={f.n} delay={i * 0.08}>
+              <article className="cf-card group h-full p-7 lg:p-8">
+                <div className="flex items-start justify-between">
+                  <span
+                    className="bg-clip-text text-6xl leading-none font-black tracking-tighter text-transparent"
+                    style={{ backgroundImage: `linear-gradient(180deg, ${f.accent}, ${f.accent}22)` }}
+                  >
+                    {f.n}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="mt-2 h-2 w-2 rounded-full transition-transform duration-300 group-hover:scale-150"
+                    style={{ backgroundColor: f.accent }}
+                  />
+                </div>
+                <h3 className="mt-6 text-xl font-bold text-[var(--ink)]">{f.title}</h3>
+                <p className="mt-2.5 text-sm leading-relaxed text-[var(--db-gray)]">{f.desc}</p>
+              </article>
+            </Reveal>
           ))}
         </div>
       </div>
