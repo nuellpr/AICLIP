@@ -159,6 +159,31 @@ function actionEmailHtml(title: string, intro: string, cta: string, url: string,
     </div>`;
 }
 
+export async function sendOtpEmail(opts: {
+  toEmail: string;
+  toName: string;
+  code: string;
+  purpose: 'LOGIN' | 'REGISTER';
+}): Promise<boolean> {
+  const action = opts.purpose === 'LOGIN' ? 'masuk' : 'mendaftar';
+  const html = `
+    <div style="font-family:Segoe UI,Arial,sans-serif;background:#060609;color:#e5e7eb;padding:32px">
+      <div style="max-width:520px;margin:0 auto;background:#12121a;border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:32px">
+        <h2 style="color:#fff;margin-top:0">Kode OTP ForgeAI</h2>
+        <p>Halo! Gunakan kode berikut untuk ${action} ke ForgeAI:</p>
+        <p style="margin:24px 0;font-size:36px;font-weight:800;letter-spacing:10px;color:#22d3ee">${opts.code}</p>
+        <p style="color:#9ca3af;font-size:12px">Kode berlaku 10 menit. Maksimal 5 kali percobaan; setelah 5 kali salah, akun dikunci 24 jam. Jangan bagikan kode ini kepada siapa pun.</p>
+        <p style="color:#6b7280;font-size:11px">Abaikan email ini jika kamu tidak mencoba ${action}.</p>
+      </div>
+    </div>`;
+  return sendTransactionalEmail({
+    toEmail: opts.toEmail,
+    subject: `Kode OTP ForgeAI: ${opts.code}`,
+    html,
+    logLine: `OTP ${opts.purpose} for ${opts.toEmail}: ${opts.code}`,
+  });
+}
+
 export async function sendVerificationEmail(opts: {
   toEmail: string;
   toName: string;

@@ -1,8 +1,9 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@clipforge/database';
-import { sendWelcomeEmail, sendVerificationEmail, sendPasswordResetEmail } from './services/emailService';
+import { sendWelcomeEmail, sendVerificationEmail, sendPasswordResetEmail, sendOtpEmail } from './services/emailService';
+import { otpEnabled, issueOtp, verifyOtp, resetOtpSendCooldown, OtpPurpose, OTP_TTL_MS, OTP_RESEND_MS } from './otp';
 import { authenticate } from './guards';
 
 const BCRYPT_ROUNDS = 10;
@@ -45,6 +46,40 @@ function recordFailedLogin(key: string) {
 
 function clearLoginAttempts(key: string) {
   loginAttempts.delete(key);
+}
+
+// Di production OTP wajib terkirim lewat SMTP; tanpa SMTP user akan terkunci, jadi tolak dengan jelas.
+async function deliverOtp(email: string, name: string, code: string, purpose: OtpPurpose): Promise<boolean> {
+  const smtpReady = !!(process.env.SMTP_USER && process.env.SMTP_PASS);
+  if (!smtpReady && process.env.NODE_ENV === 'production') return false;
+  return sendOtpEmail({ toEmail: email, toName: name, code, purpose });
+}
+
+async function startOtp(
+  reply: FastifyReply,
+  email: string,
+  purpose: OtpPurpose,
+  payload: unknown,
+  name: string
+) {
+  const issued = await issueOtp(email, purpose, { payload, mode: 'start' });
+  if (!issued.ok) {
+    return reply.code(issued.status).send({ error: issued.error, locked: issued.locked, retryAfterSec: issued.retryAfterSec });
+  }
+  if (issued.code) {
+    const sent = await deliverOtp(email, name, issued.code, purpose);
+    if (!sent) {
+      await resetOtpSendCooldown(email, purpose);
+      return reply.code(503).send({ error: 'Gagal mengirim kode OTP. Coba lagi sebentar lagi.' });
+    }
+  }
+  return {
+    otpRequired: true,
+    purpose,
+    email,
+    expiresInSec: OTP_TTL_MS / 1000,
+    resendAfterSec: OTP_RESEND_MS / 1000,
+  };
 }
 
 function sanitizeUser(user: any) {
@@ -320,6 +355,12 @@ export default async function authRoutes(server: FastifyInstance) {
       }
 
       const hashed = await bcrypt.hash(password, BCRYPT_ROUNDS);
+
+      // OTP aktif: akun baru baru dibuat setelah kode OTP email diverifikasi.
+      if (otpEnabled()) {
+        return startOtp(reply, normalizedEmail, 'REGISTER', { passwordHash: hashed, name: name || null }, name || '');
+      }
+
       const user = await prisma.user.create({
         data: {
           email: normalizedEmail,
@@ -470,11 +511,91 @@ export default async function authRoutes(server: FastifyInstance) {
       }
 
       clearLoginAttempts(lockKey);
+
+      // Password benar -> wajib verifikasi OTP sebelum sesi dibuat.
+      if (otpEnabled()) {
+        return startOtp(reply, normalizedEmail, 'LOGIN', undefined, user.name || '');
+      }
+
       const token = server.jwt.sign({ sub: user.id, email: user.email });
       reply.header('Set-Cookie', authCookie(token));
       return { token, user: sanitizeUser(user) };
     }
   );
+
+  // POST /api/auth/otp/verify -> verifikasi OTP (login/daftar). 5x salah => kunci 24 jam.
+  server.post('/auth/otp/verify', async (request, reply) => {
+    const { email, purpose, code } = (request.body || {}) as any;
+    if (
+      typeof email !== 'string' ||
+      !email.includes('@') ||
+      (purpose !== 'LOGIN' && purpose !== 'REGISTER') ||
+      typeof code !== 'string' ||
+      !/^\d{6}$/.test(code.trim())
+    ) {
+      return reply.code(400).send({ error: 'Kode OTP harus 6 digit angka' });
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    const result = await verifyOtp(normalizedEmail, purpose, code.trim());
+    if (!result.ok) {
+      return reply.code(result.status).send({
+        error: result.error,
+        locked: result.locked,
+        retryAfterSec: result.retryAfterSec,
+        attemptsLeft: result.attemptsLeft,
+      });
+    }
+
+    let user: any;
+    if (purpose === 'REGISTER') {
+      const payload = result.payload || {};
+      if (!payload.passwordHash) {
+        return reply.code(400).send({ error: 'Data pendaftaran tidak ditemukan. Silakan daftar ulang.' });
+      }
+      try {
+        user = await prisma.user.create({
+          data: { email: normalizedEmail, password: payload.passwordHash, name: payload.name || null },
+        });
+      } catch {
+        return reply.code(409).send({ error: 'Email sudah terdaftar' });
+      }
+      await prisma.subscription.create({
+        data: { userId: user.id, plan: 'FREE', status: 'ACTIVE', credits: 0 },
+      });
+      // OTP email = verifikasi email -> trial 2 kredit diberikan.
+      await markEmailVerifiedAndGrantTrial(user.id);
+      user = await prisma.user.findUnique({ where: { id: user.id } });
+    } else {
+      user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+      if (!user) return reply.code(400).send({ error: 'Akun tidak ditemukan. Silakan ulangi proses masuk.' });
+    }
+
+    const token = server.jwt.sign({ sub: user.id, email: user.email });
+    reply.header('Set-Cookie', authCookie(token));
+    return { token, user: sanitizeUser(user) };
+  });
+
+  // POST /api/auth/otp/resend -> kirim ulang kode (jeda 60 detik; hitungan percobaan tidak di-reset)
+  server.post('/auth/otp/resend', async (request, reply) => {
+    const { email, purpose } = (request.body || {}) as any;
+    if (typeof email !== 'string' || !email.includes('@') || (purpose !== 'LOGIN' && purpose !== 'REGISTER')) {
+      return reply.code(400).send({ error: 'Permintaan tidak valid' });
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    const issued = await issueOtp(normalizedEmail, purpose, { mode: 'resend' });
+    if (!issued.ok) {
+      return reply.code(issued.status).send({ error: issued.error, locked: issued.locked, retryAfterSec: issued.retryAfterSec });
+    }
+    if (issued.code) {
+      const target = await prisma.user.findUnique({ where: { email: normalizedEmail }, select: { name: true } });
+      const sent = await deliverOtp(normalizedEmail, target?.name || '', issued.code, purpose);
+      if (!sent) {
+        await resetOtpSendCooldown(normalizedEmail, purpose);
+        return reply.code(503).send({ error: 'Gagal mengirim kode OTP. Coba lagi sebentar lagi.' });
+      }
+    }
+    return { ok: true, resendAfterSec: OTP_RESEND_MS / 1000 };
+  });
 
   server.post('/auth/logout', async (_request, reply) => {
     reply.header('Set-Cookie', clearAuthCookie());

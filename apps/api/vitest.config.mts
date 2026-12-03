@@ -14,6 +14,8 @@ export default defineConfig({
       // Test DB terpisah dari dev.db (packages/database/dev.test.db)
       DATABASE_URL: 'file:../dev.test.db',
       AUTH_SECRET: 'test-secret-key',
+      // Test lama memakai register/login langsung; OTP diuji khusus di tests/otp.test.ts
+      OTP_ENABLED: 'false',
     },
   },
 });

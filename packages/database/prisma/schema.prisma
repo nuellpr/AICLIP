@@ -104,6 +104,24 @@ model Subscription {
   updatedAt   DateTime @updatedAt
 }
 
+// Kode OTP login/daftar. Satu baris per (email, purpose); `attempts` tidak di-reset saat kode dikirim ulang,
+// sehingga batas 5 percobaan tidak bisa dilewati dengan meminta kode baru. Setelah 5 gagal -> lockedUntil = +24 jam.
+model OtpChallenge {
+  id          String    @id @default(cuid())
+  email       String
+  purpose     String    // LOGIN | REGISTER
+  codeHash    String
+  payload     String?   // REGISTER: JSON { passwordHash, name }
+  expiresAt   DateTime
+  attempts    Int       @default(0)
+  lockedUntil DateTime?
+  lastSentAt  DateTime
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([email, purpose])
+}
+
 model Transaction {
   id            String    @id @default(cuid())
   orderId       String    @unique

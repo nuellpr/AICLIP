@@ -42,6 +42,18 @@ function LoginContent() {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
 
+  // Langkah OTP (setelah password benar / form daftar)
+  const [otpStep, setOtpStep] = useState<{ email: string; purpose: 'LOGIN' | 'REGISTER' } | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpLocked, setOtpLocked] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
+
   const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
 
   // If already authenticated, skip login
@@ -155,6 +167,15 @@ function LoginContent() {
         throw new Error(data.error || 'Gagal masuk');
       }
 
+      if (data.otpRequired) {
+        setOtpStep({ email: data.email, purpose: data.purpose });
+        setOtpCode('');
+        setOtpLocked(false);
+        setResendIn(Number(data.resendAfterSec) || 60);
+        setNotice(`Kode OTP 6 digit sudah dikirim ke ${data.email}. Berlaku 10 menit.`);
+        return;
+      }
+
       setAuthSession(data.token, data.user);
       router.push('/dashboard');
     } catch (err: unknown) {
@@ -163,6 +184,71 @@ function LoginContent() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleVerifyOtp = async () => {
+    if (!otpStep) return;
+    if (!/^\d{6}$/.test(otpCode)) {
+      setError('Masukkan 6 digit kode OTP');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(getApiUrl('/api/auth/otp/verify'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: otpStep.email, purpose: otpStep.purpose, code: otpCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.locked) setOtpLocked(true);
+        setOtpCode('');
+        throw new Error(data.error || 'Verifikasi OTP gagal');
+      }
+      setAuthSession(data.token, data.user);
+      router.push('/dashboard');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Verifikasi OTP gagal');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpStep || resendIn > 0) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(getApiUrl('/api/auth/otp/resend'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: otpStep.email, purpose: otpStep.purpose }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.locked) setOtpLocked(true);
+        throw new Error(data.error || 'Gagal mengirim ulang kode');
+      }
+      setOtpCode('');
+      setResendIn(Number(data.resendAfterSec) || 60);
+      setNotice('Kode OTP baru sudah dikirim. Cek inbox dan spam.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Gagal mengirim ulang kode');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const backFromOtp = () => {
+    setOtpStep(null);
+    setOtpCode('');
+    setOtpLocked(false);
+    setResendIn(0);
+    setError(null);
+    setNotice(null);
   };
 
   return (
@@ -250,6 +336,66 @@ function LoginContent() {
               </div>
             )}
 
+            {otpStep ? (
+              <div className="mt-6">
+                <label htmlFor="lf-otp" className="block text-xs font-semibold text-[#D8D4E0]">
+                  Kode OTP
+                </label>
+                <input
+                  id="lf-otp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={otpCode}
+                  disabled={loading || otpLocked}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleVerifyOtp();
+                  }}
+                  placeholder="000000"
+                  className="mt-1.5 w-full rounded-xl border border-[#26242F] bg-[#0B0A11] px-4 py-3.5 text-center font-mono text-2xl tracking-[0.5em] text-[#F5F3EF] placeholder:text-[#4B4858] transition-colors focus:border-[#EA4C89] focus:outline-none focus:ring-2 focus:ring-[#EA4C89]/25 disabled:opacity-50"
+                />
+                <p className="mt-2 text-[11px] leading-relaxed text-[#9A96A8]">
+                  Maksimal 5 kali percobaan. Jika 5 kali salah, verifikasi dikunci selama 24 jam.
+                </p>
+
+                <button
+                  type="button"
+                  onClick={handleVerifyOtp}
+                  disabled={loading || otpLocked || otpCode.length !== 6}
+                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-[linear-gradient(90deg,#EA4C89_0%,#7C3AED_100%)] px-4 py-3 text-[19px] font-bold leading-6 text-white shadow-[0_12px_30px_-12px_rgba(234,76,137,0.6)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+                      <span>Memverifikasi...</span>
+                    </>
+                  ) : (
+                    'Verifikasi & Lanjutkan'
+                  )}
+                </button>
+
+                <div className="mt-4 flex items-center justify-between text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={backFromOtp}
+                    className="text-[#9A96A8] transition-colors hover:text-[#F5F3EF]"
+                  >
+                    Ganti email / ulangi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResendOtp}
+                    disabled={loading || otpLocked || resendIn > 0}
+                    className="text-[#FF8FBE] transition-colors hover:text-white disabled:cursor-not-allowed disabled:text-[#6F6B7C]"
+                  >
+                    {resendIn > 0 ? `Kirim ulang (${resendIn}s)` : 'Kirim ulang kode'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+            <>
             <div className="mt-6">
               <button
                 type="button"
@@ -373,6 +519,9 @@ function LoginContent() {
                 <>Sudah punya akun? <span className="text-[#FF8FBE]">Masuk di sini</span></>
               )}
             </button>
+
+            </>
+            )}
 
             <p className="mt-6 border-t border-[#26242F] pt-5 text-center text-[11px] leading-relaxed text-[#9A96A8]">
               Dengan masuk, kamu setuju dengan{' '}
