@@ -459,3 +459,181 @@ p {
   .cf-landing .cf-marquee-track { animation: cf-marquee 34s linear infinite !important; }
   .cf-landing .cf-wait { opacity: 0; transform: translateY(28px); }
 }
+
+/* ============ DASHBOARD / EDITOR (dark-only, scope .cf-app) ============
+   Token global tidak diubah; hanya halaman dashboard yang memakai scope ini. */
+.cf-app {
+  --background: #07060B;
+  --foreground: #F5F3EF;
+  --ink: #F5F3EF;
+  --db-panel: #12111A;
+  --db-cream: #14131D;
+  --db-line: #26242F;
+  --db-gray: #9A96A8;
+  --db-hover: rgba(255, 255, 255, 0.06);
+  --db-nav: rgba(7, 6, 11, 0.85);
+  --db-lavender: #1D1830;
+  --db-mint: #10281F;
+  --db-butter: #2A2412;
+  --db-peach: #2C1520;
+  --cf-card: #14131D;
+  --cf-pink: #EA4C89;
+  --cf-violet: #7C3AED;
+  --cf-mint: #6EE7B7;
+  --cf-amber: #FBBF24;
+  background: var(--background);
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+.cf-app .glass-card,
+.cf-app .glass-panel {
+  background: var(--cf-card);
+  border-color: var(--db-line);
+  box-shadow: none;
+}
+
+.cf-app .glass-card:hover {
+  background: var(--cf-card);
+  border-color: rgba(234, 76, 137, 0.45);
+  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.8);
+}
+
+.cf-app ::-webkit-scrollbar-track {
+  background: #0F0E16;
+}
+.cf-app ::-webkit-scrollbar-thumb {
+  background: #2E2C3A;
+}
+.cf-app ::-webkit-scrollbar-thumb:hover {
+  background: var(--cf-pink);
+}
+
+.cf-app ::selection {
+  background: rgba(234, 76, 137, 0.3);
+  color: var(--ink);
+}
+
+.cf-app :focus-visible {
+  outline: 2px solid var(--cf-pink);
+  outline-offset: 2px;
+}
+
+/* Global h1/p memakai text-wrap balance/pretty yang mengalahkan white-space nowrap
+   dari utilitas `truncate`; paksa nowrap di scope dashboard. */
+.cf-app .truncate {
+  white-space: nowrap;
+  text-wrap: nowrap;
+}
+
+/* Slider bawaan browser mengikuti aksen pink di panel settings. */
+.cf-app input[type="range"] {
+  accent-color: var(--cf-pink);
+}
+.cf-app input[type="color"] {
+  background: #0F0E16;
+  border: 1px solid var(--db-line);
+  border-radius: 0.5rem;
+  padding: 2px;
+  cursor: pointer;
+}
+
+/* ============ AUTH (dark-only, scope .cf-auth) ============
+   Token global tidak diubah; hanya halaman login yang memakai scope ini. */
+.cf-auth {
+  --background: #07060B;
+  --foreground: #F5F3EF;
+  --ink: #F5F3EF;
+  --db-panel: #12111A;
+  --db-cream: #14131D;
+  --db-line: #26242F;
+  --db-gray: #9A96A8;
+  --db-hover: rgba(255, 255, 255, 0.06);
+  --db-nav: rgba(7, 6, 11, 0.85);
+  --db-lavender: #1D1830;
+  --db-mint: #10281F;
+  --db-butter: #2A2412;
+  --db-peach: #2C1520;
+  --cf-card: #14131D;
+  --cf-pink: #EA4C89;
+  --cf-violet: #7C3AED;
+  --cf-mint: #6EE7B7;
+  background: var(--background);
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+.cf-auth ::selection {
+  background: rgba(234, 76, 137, 0.3);
+  color: var(--ink);
+}
+
+.cf-auth :focus-visible {
+  outline: 2px solid var(--cf-pink);
+  outline-offset: 2px;
+}
+
+.cf-auth .cf-auth-grad {
+  background: linear-gradient(90deg, #FF7AB6, #8B5CF6);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+/* ============ DASHBOARD PAGES (Billing, Settings, Library, Proyek Baru) ============ */
+@layer components {
+.cf-app .cf-display {
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+}
+
+.cf-app .cf-field {
+  width: 100%;
+  min-width: 0;
+  border-radius: 0.75rem;
+  border: 1px solid #26242F;
+  background-color: #0F0E16;
+  padding: 0.7rem 0.85rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: #F5F3EF;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+.cf-app .cf-field::placeholder {
+  color: #6E6D7A;
+}
+.cf-app .cf-field:hover {
+  border-color: #34313F;
+}
+.cf-app .cf-field:focus {
+  border-color: #EA4C89;
+  box-shadow: 0 0 0 3px rgba(234, 76, 137, 0.14);
+}
+.cf-app .cf-field:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.cf-app select.cf-field {
+  appearance: none;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239A96A8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.8rem center;
+  background-size: 1rem;
+  cursor: pointer;
+}
+.cf-app .cf-dropzone {
+  border: 1.5px dashed #34313F;
+  background-color: #0F0E16;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.cf-app .cf-dropzone:hover,
+.cf-app .cf-dropzone[data-dragging="true"] {
+  border-color: rgba(234, 76, 137, 0.65);
+  background-color: rgba(234, 76, 137, 0.06);
+}
+.cf-app .cf-dropzone[data-dragging="true"] {
+  box-shadow: 0 0 0 3px rgba(234, 76, 137, 0.12);
+}
+}

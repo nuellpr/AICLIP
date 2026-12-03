@@ -10,7 +10,7 @@ import CtaFooter from "@/components/clipforge/CtaFooter";
 import ScrollProgress from "@/components/clipforge/ScrollProgress";
 
 export const metadata: Metadata = {
-  title: "ClipForge AI — Auto Viral Clipping",
+  title: "ForgeAI — Auto Viral Clipping",
   description: "Ubah video panjang (YouTube, podcast, webinar) menjadi puluhan klip 9:16 viral siap upload ke TikTok/Reels/Shorts. Auto-clipping AI + subtitle Hormozi.",
 };
 

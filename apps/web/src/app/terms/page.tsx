@@ -1,23 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ClipForgeLogo } from "@/components/clipforge/Logo";
 
 export const metadata: Metadata = {
-  title: "Syarat Layanan · ClipForge AI",
-  description: "Syarat layanan penggunaan ClipForge AI.",
+  title: "Syarat Layanan · ForgeAI",
+  description: "Syarat layanan penggunaan ForgeAI.",
 };
 
 const sections: { h: string; p: string[] }[] = [
   {
     h: "1. Penerimaan Syarat",
     p: [
-      "Dengan mengakses atau menggunakan ClipForge AI (\"Layanan\"), Anda menyetujui Syarat Layanan ini. Jika Anda tidak menyetujui syarat ini, mohon untuk tidak menggunakan Layanan.",
+      "Dengan mengakses atau menggunakan ForgeAI (\"Layanan\"), Anda menyetujui Syarat Layanan ini. Jika Anda tidak menyetujui syarat ini, mohon untuk tidak menggunakan Layanan.",
     ],
   },
   {
     h: "2. Deskripsi Layanan",
     p: [
-      "ClipForge AI adalah layanan yang mengubah video panjang (tautan YouTube atau file unggahan Anda) menjadi klip pendek siap unggah menggunakan pemrosesan otomatis berbasis AI, termasuk pemotongan momen terbaik, subtitle, dan efek suara.",
+      "ForgeAI adalah layanan yang mengubah video panjang (tautan YouTube atau file unggahan Anda) menjadi klip pendek siap unggah menggunakan pemrosesan otomatis berbasis AI, termasuk pemotongan momen terbaik, subtitle, dan efek suara.",
     ],
   },
   {
@@ -74,13 +73,13 @@ const sections: { h: string; p: string[] }[] = [
 
 export default function TermsPage() {
   return (
-    <main className="min-h-screen bg-[var(--db-cream)]">
+    <main className="cf-app min-h-screen bg-[#07060B] text-[#F5F3EF]">
       <header className="border-b border-[var(--db-line)] bg-[var(--db-nav)]">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-5 lg:px-8">
-          <Link href="/home" aria-label="ClipForge AI">
-            <ClipForgeLogo />
+          <Link href="/home" aria-label="ForgeAI">
+            <img src="/logo-cf-wide-light.png" alt="ForgeAI" width={774} height={373} className="h-auto w-[132px]" />
           </Link>
-          <Link href="/home" className="text-sm font-medium text-[var(--ink)] transition-colors hover:text-[#EA4C89]">
+          <Link href="/home" className="text-sm font-medium text-[#D8D4E0] transition-colors hover:text-[#EA4C89]">
             ← Beranda
           </Link>
         </div>
@@ -106,7 +105,7 @@ export default function TermsPage() {
       </article>
 
       <footer className="border-t border-[var(--db-line)] bg-[var(--db-panel)] py-6 text-center text-xs text-[var(--db-gray)]">
-        © 2026 ClipForge AI ·{" "}
+        © 2026 ForgeAI ·{" "}
         <Link href="/terms" className="hover:text-[#EA4C89]">
           Syarat Layanan
         </Link>{" "}

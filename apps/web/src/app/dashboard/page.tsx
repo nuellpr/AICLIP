@@ -2,10 +2,57 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Plus, Clock, Search, Video, Sparkles, CheckCircle2, AlertCircle, ExternalLink, Loader2, Folder, Clapperboard, Coins } from 'lucide-react';
-import { MotionDiv } from '@/components/Motion';
+import {
+  Plus,
+  Search,
+  Video,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Folder,
+  Clapperboard,
+  Coins,
+  ArrowRight,
+  X,
+} from 'lucide-react';
 import { getStoredUser } from '@/lib/auth';
 import { apiFetch } from '@/lib/api';
+
+const THUMB_GRADIENTS = [
+  'bg-[radial-gradient(circle_at_30%_20%,rgba(234,76,137,0.55),transparent_60%),linear-gradient(135deg,#2A1430,#14131D)]',
+  'bg-[radial-gradient(circle_at_70%_20%,rgba(124,58,237,0.55),transparent_60%),linear-gradient(135deg,#1B1533,#14131D)]',
+  'bg-[radial-gradient(circle_at_30%_80%,rgba(110,231,183,0.4),transparent_60%),linear-gradient(135deg,#10281F,#14131D)]',
+  'bg-[radial-gradient(circle_at_70%_70%,rgba(251,191,36,0.4),transparent_60%),linear-gradient(135deg,#2A2412,#14131D)]',
+];
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function sourceLabel(project: { sourceUrl?: string | null; sourceType?: string | null }) {
+  if (project.sourceUrl) {
+    return project.sourceUrl.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+  }
+  if (project.sourceType === 'UPLOAD') return 'Upload file';
+  return 'Sumber tidak tersedia';
+}
+
+function statusMeta(status?: string) {
+  if (status === 'READY') {
+    return { label: 'Siap', className: 'bg-[#6EE7B7]/12 text-[#6EE7B7] border-[#6EE7B7]/25', Icon: CheckCircle2 };
+  }
+  if (status === 'FAILED' || status === 'CANCELLED') {
+    return { label: 'Gagal', className: 'bg-[#F87171]/10 text-[#F87171] border-[#F87171]/25', Icon: AlertCircle };
+  }
+  return { label: 'Diproses', className: 'bg-[#FBBF24]/10 text-[#FBBF24] border-[#FBBF24]/25', Icon: Loader2 };
+}
 
 export default function DashboardPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -63,172 +110,178 @@ export default function DashboardPage() {
     );
   }
 
+  const kpis = [
+    { label: 'Total Proyek', value: projects.length, accent: '#EA4C89', Icon: Folder },
+    { label: 'Klip Siap', value: readyClips, accent: '#6EE7B7', Icon: Clapperboard },
+    { label: 'Sedang Diproses', value: processingProjects, accent: '#FBBF24', Icon: Loader2 },
+    { label: 'Kredit Tersisa', value: credits === null ? '—' : credits, accent: '#7C3AED', Icon: Coins },
+  ];
+
   return (
-    <div className="space-y-10 relative z-10">
-      {/* Top Header Banner */}
-      <MotionDiv 
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 border-b border-[var(--db-line)] pb-8"
-      >
+    <div className="space-y-6">
+      {/* Topbar: sapaan + search + aksi */}
+      <div className="flex flex-col gap-5 border-b border-[#26242F] pb-6 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-4xl font-black tracking-tight text-[var(--ink)] flex items-center gap-3" style={{ fontFamily: 'var(--font-space-grotesk), system-ui, sans-serif' }}>
+          <h1
+            className="text-2xl font-extrabold tracking-tight text-[#F5F3EF] sm:text-3xl"
+            style={{ fontFamily: 'var(--font-space-grotesk), system-ui, sans-serif' }}
+          >
             Halo, {firstName} 👋
           </h1>
-          <p className="text-[var(--db-gray)] mt-2 text-base">
-            Kelola semua proyek klip kamu di satu tempat.
-          </p>
+          <p className="mt-1 text-sm text-[#9A96A8]">Kelola semua proyek klip kamu di satu tempat.</p>
         </div>
 
-        <Link href="/dashboard/new" className="group shrink-0">
-          <div className="flex items-center gap-2.5 rounded-xl bg-[#EA4C89] hover:bg-[#C32361] px-7 py-3.5 font-black text-white transition-all text-sm shadow-[0_8px_24px_-8px_rgba(234,76,137,0.5)]">
-            <Sparkles className="h-5 w-5 text-white" />
-            <span>Buat Proyek Baru</span>
+        <div className="flex w-full flex-col gap-3 sm:flex-row lg:w-auto">
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A96A8]" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Cari proyek..."
+              aria-label="Cari proyek"
+              className="w-full rounded-full border border-[#26242F] bg-[#14131D] py-2.5 pl-10 pr-9 text-sm text-[#F5F3EF] placeholder-[#6E6D7A] transition-colors focus:border-[#EA4C89] focus:outline-none"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[#9A96A8] transition-colors hover:text-[#F5F3EF]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
-        </Link>
-      </MotionDiv>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-        <div className="rounded-2xl bg-[var(--db-panel)] border border-[var(--db-line)] shadow-sm p-5">
-          <div className="h-11 w-11 rounded-xl bg-[#E7E4F9] text-[#5B3FBF] flex items-center justify-center mb-4">
-            <Folder className="h-5 w-5" />
-          </div>
-          <p className="text-xs font-bold text-[var(--db-gray)] uppercase tracking-wider">Total Proyek</p>
-          <h3 className="text-3xl font-black text-[var(--ink)] mt-1" style={{ fontFamily: 'var(--font-space-grotesk), system-ui, sans-serif' }}>{projects.length}</h3>
-        </div>
-
-        <div className="rounded-2xl bg-[var(--db-panel)] border border-[var(--db-line)] shadow-sm p-5">
-          <div className="h-11 w-11 rounded-xl bg-[#DBF3E8] text-[#166534] flex items-center justify-center mb-4">
-            <Clapperboard className="h-5 w-5" />
-          </div>
-          <p className="text-xs font-bold text-[var(--db-gray)] uppercase tracking-wider">Klip Siap</p>
-          <h3 className="text-3xl font-black text-[var(--ink)] mt-1" style={{ fontFamily: 'var(--font-space-grotesk), system-ui, sans-serif' }}>{readyClips}</h3>
-        </div>
-
-        <div className="rounded-2xl bg-[var(--db-panel)] border border-[var(--db-line)] shadow-sm p-5">
-          <div className="h-11 w-11 rounded-xl bg-[#FDF3D8] text-[#92400E] flex items-center justify-center mb-4">
-            <Loader2 className={`h-5 w-5 ${processingProjects > 0 ? 'animate-spin' : ''}`} />
-          </div>
-          <p className="text-xs font-bold text-[var(--db-gray)] uppercase tracking-wider">Sedang Diproses</p>
-          <h3 className="text-3xl font-black text-[var(--ink)] mt-1" style={{ fontFamily: 'var(--font-space-grotesk), system-ui, sans-serif' }}>{processingProjects}</h3>
-        </div>
-
-        <div className="rounded-2xl bg-[var(--db-panel)] border border-[var(--db-line)] shadow-sm p-5">
-          <div className="h-11 w-11 rounded-xl bg-[#FDE3E1] text-[#EA4C89] flex items-center justify-center mb-4">
-            <Coins className="h-5 w-5" />
-          </div>
-          <p className="text-xs font-bold text-[var(--db-gray)] uppercase tracking-wider">Kredit Tersisa</p>
-          <h3 className="text-3xl font-black text-[#EA4C89] mt-1" style={{ fontFamily: 'var(--font-space-grotesk), system-ui, sans-serif' }}>
-            {credits === null ? '—' : credits}
-          </h3>
+          <Link
+            href="/dashboard/new"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#EA4C89] to-[#7C3AED] px-5 py-2.5 text-sm font-bold text-white transition-opacity hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" />
+            Proyek Baru
+          </Link>
         </div>
       </div>
 
-      {/* Search & Filter Controls */}
-      <MotionDiv 
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.5, delay: 0.1 }}
-        className="flex flex-col sm:flex-row gap-4"
-      >
-        <div className="relative flex-1 group">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[var(--db-gray)] group-focus-within:text-[#EA4C89] transition-colors" />
-          <input 
-            type="text" 
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Cari nama proyek atau video..." 
-            className="w-full rounded-2xl border border-transparent bg-[var(--db-cream)] pl-12 pr-4 py-3.5 text-[var(--ink)] placeholder-[#6E6D7A] focus:border-[#EA4C89] focus:outline-none focus:ring-1 focus:ring-[#EA4C89] transition-all text-sm"
-          />
-        </div>
-      </MotionDiv>
-
-      {/* Projects Grid / Empty State */}
-      {filteredProjects.length === 0 ? (
-        <MotionDiv 
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.5, delay: 0.2 }}
-          className="text-center py-20 rounded-3xl glass-panel relative overflow-hidden"
-        >
-          <div className="absolute inset-0 bg-gradient-to-b from-[#E7E4F9]/40 via-[#FDE3E1]/30 to-transparent pointer-events-none"></div>
-          <div className="h-20 w-20 mx-auto rounded-3xl bg-[#FDE3E1] flex items-center justify-center text-[#EA4C89] mb-6 shadow-[0_8px_24px_-8px_rgba(234,76,137,0.35)]">
-            <Video className="h-10 w-10" />
+      {/* KPI */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {kpis.map(({ label, value, accent, Icon }) => (
+          <div key={label} className="relative overflow-hidden rounded-2xl border border-[#26242F] bg-[#14131D] p-5">
+            <div className="absolute inset-x-0 top-0 h-[2px]" style={{ backgroundColor: accent }} />
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#9A96A8]">{label}</p>
+                <p
+                  className="mt-2 text-3xl font-extrabold leading-none text-[#F5F3EF]"
+                  style={{ fontFamily: 'var(--font-space-grotesk), system-ui, sans-serif' }}
+                >
+                  {value}
+                </p>
+              </div>
+              <Icon className="h-5 w-5 shrink-0" style={{ color: accent }} />
+            </div>
           </div>
-          <h3 className="text-3xl font-black text-[var(--ink)] mb-3 relative z-10">Belum Ada Proyek</h3>
-          <p className="text-[var(--db-gray)] mb-8 max-w-md mx-auto relative z-10 text-sm leading-relaxed">
-            Mulailah dengan memasukkan link video YouTube untuk membiarkan AI mengekstrak klip viral pertama Anda!
-          </p>
-          <Link href="/dashboard/new" className="inline-flex items-center gap-2.5 rounded-2xl bg-[#EA4C89] hover:bg-[#C32361] px-8 py-4 font-black text-white transition-all shadow-[0_8px_24px_-8px_rgba(234,76,137,0.5)] hover:-translate-y-1 relative z-10 text-sm">
-            <Plus className="h-5 w-5" />
-            Mulai Buat Proyek Pertama
+        ))}
+      </div>
+
+      {/* Daftar proyek */}
+      <section className="overflow-hidden rounded-2xl border border-[#26242F] bg-[#12111A]">
+        <div className="flex items-center justify-between gap-3 border-b border-[#26242F] px-4 py-4 sm:px-5">
+          <h2 className="text-base font-bold text-[#F5F3EF]">Proyek Terbaru</h2>
+          <Link
+            href="/dashboard/library"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#EA4C89] transition-colors hover:text-[#F472B6] sm:text-sm"
+          >
+            Lihat semua <ArrowRight className="h-3.5 w-3.5" />
           </Link>
-        </MotionDiv>
-      ) : (
-        <div className="grid gap-5">
-          {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-          {filteredProjects.map((project: any, index: number) => (
-            <MotionDiv
-              key={project.id}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, delay: 0.08 * index }}
-            >
-              <div className="flex items-center justify-between rounded-2xl glass-card p-6 group relative overflow-hidden hover:border-[#EA4C89]/40">
-                <div className="flex items-center gap-6 relative z-10">
-                  <Link href={`/dashboard/project/${project.id}`} className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--db-cream)] border border-[var(--db-line)] group-hover:border-[#EA4C89]/40 group-hover:shadow-[0_8px_20px_-8px_rgba(234,76,137,0.35)] transition-all duration-300 shrink-0">
-                    <Video className="h-8 w-8 text-[var(--db-gray)] group-hover:text-[#EA4C89] transition-colors duration-300" />
+        </div>
+
+        {filteredProjects.length === 0 ? (
+          <div className="flex flex-col items-center px-6 py-16 text-center">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#26242F] bg-[#14131D] text-[#EA4C89]">
+              <Video className="h-6 w-6" />
+            </div>
+            <h3 className="text-lg font-bold text-[#F5F3EF]">
+              {projects.length === 0 ? 'Belum Ada Proyek' : 'Proyek Tidak Ditemukan'}
+            </h3>
+            <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-[#9A96A8]">
+              {projects.length === 0
+                ? 'Mulai dengan menempelkan link video YouTube, AI akan mengekstrak klip viral pertama kamu.'
+                : `Tidak ada proyek yang cocok dengan "${searchTerm}". Coba kata kunci lain.`}
+            </p>
+            {projects.length === 0 ? (
+              <Link
+                href="/dashboard/new"
+                className="mt-6 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#EA4C89] to-[#7C3AED] px-5 py-2.5 text-sm font-bold text-white transition-opacity hover:opacity-90"
+              >
+                <Plus className="h-4 w-4" />
+                Buat Proyek Pertama
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="mt-5 text-sm font-semibold text-[#EA4C89] hover:text-[#F472B6]"
+              >
+                Hapus pencarian
+              </button>
+            )}
+          </div>
+        ) : (
+          <ul className="divide-y divide-[#26242F]">
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+            {filteredProjects.map((project: any, index: number) => {
+              const status = statusMeta(project.status);
+              return (
+                <li key={project.id} className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-white/[0.03] sm:gap-4 sm:px-5">
+                  <Link
+                    href={`/dashboard/project/${project.id}`}
+                    aria-label={`Buka proyek ${project.title || 'tanpa judul'}`}
+                    className={`relative flex h-14 w-[104px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#26242F] ${THUMB_GRADIENTS[index % THUMB_GRADIENTS.length]}`}
+                  >
+                    <Video className="h-5 w-5 text-white/60" />
                   </Link>
-                  <div>
-                    {project.sourceUrl ? (
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-xs font-black text-[#B91C1C] bg-[#FDE3E1] px-2.5 py-1 rounded-lg uppercase tracking-wide shrink-0">
-                          Link: YouTube
-                        </span>
-                        <a 
-                          href={project.sourceUrl} 
-                          target="_blank" 
-                          rel="noreferrer"
-                          className="text-base font-bold text-[#EA4C89] hover:text-[#C32361] hover:underline truncate max-w-md transition-colors flex items-center gap-1.5"
-                          title={project.sourceUrl}
-                        >
-                          <span className="truncate">{project.sourceUrl}</span>
-                          <ExternalLink className="h-4 w-4 shrink-0 text-[#EA4C89]" />
-                        </a>
-                      </div>
-                    ) : (
-                      <Link href={`/dashboard/project/${project.id}`} className="text-xl font-bold text-[var(--ink)] group-hover:text-[#EA4C89] transition-colors duration-300 block">
-                        {project.title}
-                      </Link>
-                    )}
-                    <div className="flex items-center gap-3 mt-2 text-xs text-[var(--db-gray)] font-medium">
-                      <span suppressHydrationWarning className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5 text-[var(--db-gray)]" /> {new Date(project.createdAt).toLocaleDateString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
-                      <span className="text-[var(--db-gray)]/60">•</span>
-                      <span className="bg-[#E7E4F9] text-[#5B3FBF] px-3 py-1 rounded-full font-bold">{project._count?.clips || 0} Klip High Quality</span>
+
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      href={`/dashboard/project/${project.id}`}
+                      className="block truncate text-sm font-semibold text-[#F5F3EF] transition-colors group-hover:text-[#EA4C89]"
+                    >
+                      {project.title || 'Proyek tanpa judul'}
+                    </Link>
+                    <p className="mt-0.5 truncate text-xs text-[#9A96A8]" title={sourceLabel(project)}>
+                      {sourceLabel(project)}
+                    </p>
+                    <div className="mt-1.5 flex items-center gap-2 sm:hidden">
+                      <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${status.className}`}>
+                        <status.Icon className={`h-2.5 w-2.5 ${status.label === 'Diproses' ? 'animate-spin' : ''}`} />
+                        {status.label}
+                      </span>
+                      <time suppressHydrationWarning dateTime={project.createdAt} className="text-[10px] text-[#9A96A8]">
+                        {formatDate(project.createdAt)}
+                      </time>
                     </div>
                   </div>
-                </div>
 
-                <div className="relative z-10 flex items-center gap-3">
-                  <Link href={`/dashboard/project/${project.id}`} className="px-4 py-2 rounded-xl bg-[var(--db-panel)] border border-[var(--db-line)] hover:border-[#EA4C89]/50 hover:text-[#EA4C89] text-[var(--ink)] font-bold text-xs transition-colors">
-                    Buka Proyek
-                  </Link>
-                  <span className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-black uppercase tracking-wider
-                    ${project.status === 'READY' ? 'bg-[#DBF3E8] text-[#166534]' : 
-                      (project.status === 'FAILED' || project.status === 'CANCELLED') ? 'bg-[#FDE3E1] text-[#B91C1C]' : 
-                      'bg-[#FDF3D8] text-[#92400E] animate-pulse'}`}>
-                    {project.status === 'READY' && <CheckCircle2 className="h-3.5 w-3.5" />}
-                    {project.status === 'FAILED' && <AlertCircle className="h-3.5 w-3.5" />}
-                    {project.status}
+                  <span className={`hidden shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide sm:inline-flex ${status.className}`}>
+                    <status.Icon className={`h-3 w-3 ${status.label === 'Diproses' ? 'animate-spin' : ''}`} />
+                    <span>{status.label}</span>
                   </span>
-                </div>
-              </div>
-            </MotionDiv>
-          ))}
-        </div>
-      )}
+
+                  <time
+                    suppressHydrationWarning
+                    dateTime={project.createdAt}
+                    className="hidden w-28 shrink-0 text-right text-xs text-[#9A96A8] sm:block"
+                  >
+                    {formatDate(project.createdAt)}
+                  </time>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

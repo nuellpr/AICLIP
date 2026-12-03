@@ -199,7 +199,10 @@ async function processProject(projectId: string) {
       const audioTmpPath = path.join(__dirname, `../temp_audio_${projectId}.wav`);
       try {
         await execAsync(`"${getFfmpegPath()}" -y -i "${uploadPath}" -vn -ac 1 -ar 16000 -f wav "${audioTmpPath}"`, { timeout: 300000 });
-        const parsed = await transcribeWithDaemon(audioTmpPath);
+        // Durasi audio bisa puluhan menit; 5 menit default terlalu pendek di 1 vCPU.
+        // ~1.3x realtime untuk model base int8, beri margin 3x, cap 45 menit.
+        const whisperTimeout = Math.min(45 * 60 * 1000, Math.max(300000, (sourceDuration || 0) * 3000));
+        const parsed = await transcribeWithDaemon(audioTmpPath, whisperTimeout);
         const words = (parsed && parsed.words) || [];
         if (words.length > 0) {
           const fmt = (s: number) => {
@@ -586,8 +589,8 @@ async function startConsumers() {
                 console.warn('Local Whisper failed, trying OpenAI Whisper API:', e.message);
               }
               
-              const whisperKey = process.env.B_AI_API_KEY || process.env.BAI_API_KEY || process.env.OPENAI_API_KEY;
-              const whisperBase = process.env.B_AI_BASE_URL || process.env.BAI_BASE_URL || process.env.AI_BASE_URL || undefined;
+              const whisperKey = process.env.AI_API_KEY || process.env.B_AI_API_KEY || process.env.BAI_API_KEY || process.env.OPENAI_API_KEY;
+              const whisperBase = process.env.AI_BASE_URL || process.env.B_AI_BASE_URL || process.env.BAI_BASE_URL || undefined;
               if (!transcribed && whisperKey) {
                 try {
                   console.log(`Running Whisper API transcription via ${whisperBase || 'openai'}...`);

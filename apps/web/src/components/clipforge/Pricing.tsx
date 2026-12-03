@@ -14,7 +14,7 @@ const plans = [
       "2 kredit setelah verifikasi email",
       "Subtitle 14 gaya",
       "Render 9:16 / 1:1 / 4:5",
-      "Watermark ClipForge",
+      "Watermark ForgeAI",
     ],
   },
   {

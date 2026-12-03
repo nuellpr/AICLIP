@@ -57,7 +57,7 @@ export default function CtaFooter() {
         <div className="mx-auto max-w-7xl px-5 py-14 lg:px-8">
           <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
             <div>
-              <Link href="/home" aria-label="ClipForge AI — beranda">
+              <Link href="/home" aria-label="ForgeAI — beranda">
                 <ClipForgeLogo tone="light" size="lg" />
               </Link>
               <p className="mt-4 max-w-xs text-sm leading-relaxed text-[var(--db-gray)]">
@@ -88,7 +88,7 @@ export default function CtaFooter() {
           </div>
 
           <div className="mt-12 border-t border-[var(--db-line)] pt-6 text-xs text-[var(--db-gray)]">
-            © 2026 ClipForge AI
+            © 2026 ForgeAI
           </div>
         </div>
       </footer>

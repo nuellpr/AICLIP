@@ -51,6 +51,10 @@ export function buildServer(opts: { rateLimitMax?: number } = {}): FastifyInstan
   }
   server.register(jwt, { secret: jwtSecret || 'dev-insecure-secret-change-in-production', sign: { expiresIn: '7d' } });
 
+  // Upload memakai raw body application/octet-stream; teruskan stream ke handler
+  // (tanpa parser ini Fastify menolak 415 sebelum route /upload dijalankan).
+  server.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
+
   server.register(routes, { prefix: '/api' });
   server.register(authRoutes, { prefix: '/api' });
   server.register(paymentRoutes, { prefix: '/api/payment' });

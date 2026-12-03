@@ -1,0 +1,5 @@
+# Dependensi venv Whisper di VPS (CPU-only, hemat disk).
+# av 12.3.0 dipin: faster-whisper 1.2.1 memakai av.open(metadata_errors=...)
+# yang sudah dihapus di av 19.
+faster-whisper==1.2.1
+av==12.3.0

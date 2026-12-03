@@ -19,6 +19,9 @@ export function getFfmpegPath(): string {
 }
 
 export function getPythonPath(): string {
+  if (process.env.PYTHON_PATH && fs.existsSync(process.env.PYTHON_PATH)) {
+    return process.env.PYTHON_PATH;
+  }
   const candidates = ['python', 'python3', 'py'];
   for (const cmd of candidates) {
     try {

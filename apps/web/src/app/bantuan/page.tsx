@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ClipForgeLogo } from "@/components/clipforge/Logo";
 
 export const metadata: Metadata = {
-  title: "Bantuan & Kontak · ClipForge AI",
-  description: "Butuh bantuan? Hubungi tim ClipForge AI.",
+  title: "Bantuan & Kontak · ForgeAI",
+  description: "Butuh bantuan? Hubungi tim ForgeAI.",
 };
 
 const faqs: { q: string; a: string }[] = [
@@ -28,13 +27,13 @@ const faqs: { q: string; a: string }[] = [
 
 export default function BantuanPage() {
   return (
-    <main className="min-h-screen bg-[var(--db-cream)]">
+    <main className="cf-app min-h-screen bg-[#07060B] text-[#F5F3EF]">
       <header className="border-b border-[var(--db-line)] bg-[var(--db-nav)]">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-5 lg:px-8">
-          <Link href="/home" aria-label="ClipForge AI">
-            <ClipForgeLogo />
+          <Link href="/home" aria-label="ForgeAI">
+            <img src="/logo-cf-wide-light.png" alt="ForgeAI" width={774} height={373} className="h-auto w-[132px]" />
           </Link>
-          <Link href="/home" className="text-sm font-medium text-[var(--ink)] transition-colors hover:text-[#EA4C89]">
+          <Link href="/home" className="text-sm font-medium text-[#D8D4E0] transition-colors hover:text-[#EA4C89]">
             ← Beranda
           </Link>
         </div>
@@ -53,7 +52,7 @@ export default function BantuanPage() {
           <p className="mt-1 text-sm text-[var(--db-gray)]">Email dukungan resmi kami:</p>
           <a
             href="mailto:support@forgeai.web.id"
-            className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#0D0C22] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#EA4C89]"
+            className="mt-3 inline-flex items-center gap-2 rounded-full bg-[linear-gradient(90deg,#EA4C89_0%,#7C3AED_100%)] px-6 py-3 text-sm font-semibold text-white transition hover:brightness-110"
           >
             support@forgeai.web.id
           </a>
@@ -71,7 +70,7 @@ export default function BantuanPage() {
       </article>
 
       <footer className="border-t border-[var(--db-line)] bg-[var(--db-panel)] py-6 text-center text-xs text-[var(--db-gray)]">
-        © 2026 ClipForge AI ·{" "}
+        © 2026 ForgeAI ·{" "}
         <Link href="/bantuan" className="hover:text-[#EA4C89]">
           Bantuan
         </Link>{" "}

@@ -37,7 +37,7 @@ export default function Hero() {
           </h1>
 
           <p className="cf-rise cf-d3 mt-6 max-w-xl text-base leading-relaxed text-[var(--db-gray)] lg:text-lg">
-            ClipForge AI memotong video YouTube, podcast, dan webinar jadi klip siap
+            ForgeAI memotong video YouTube, podcast, dan webinar jadi klip siap
             posting — lengkap dengan subtitle animasi, hook, dan auto-reframe.
           </p>
 

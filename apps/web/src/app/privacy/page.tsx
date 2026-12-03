@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ClipForgeLogo } from "@/components/clipforge/Logo";
 
 export const metadata: Metadata = {
-  title: "Kebijakan Privasi · ClipForge AI",
-  description: "Bagaimana ClipForge AI mengumpulkan, menggunakan, dan melindungi data Anda.",
+  title: "Kebijakan Privasi · ForgeAI",
+  description: "Bagaimana ForgeAI mengumpulkan, menggunakan, dan melindungi data Anda.",
 };
 
 const sections: { h: string; p: string[] }[] = [
@@ -69,13 +68,13 @@ const sections: { h: string; p: string[] }[] = [
 
 export default function PrivacyPage() {
   return (
-    <main className="min-h-screen bg-[var(--db-cream)]">
+    <main className="cf-app min-h-screen bg-[#07060B] text-[#F5F3EF]">
       <header className="border-b border-[var(--db-line)] bg-[var(--db-nav)]">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-5 lg:px-8">
-          <Link href="/home" aria-label="ClipForge AI">
-            <ClipForgeLogo />
+          <Link href="/home" aria-label="ForgeAI">
+            <img src="/logo-cf-wide-light.png" alt="ForgeAI" width={774} height={373} className="h-auto w-[132px]" />
           </Link>
-          <Link href="/home" className="text-sm font-medium text-[var(--ink)] transition-colors hover:text-[#EA4C89]">
+          <Link href="/home" className="text-sm font-medium text-[#D8D4E0] transition-colors hover:text-[#EA4C89]">
             ← Beranda
           </Link>
         </div>
@@ -101,7 +100,7 @@ export default function PrivacyPage() {
       </article>
 
       <footer className="border-t border-[var(--db-line)] bg-[var(--db-panel)] py-6 text-center text-xs text-[var(--db-gray)]">
-        © 2026 ClipForge AI ·{" "}
+        © 2026 ForgeAI ·{" "}
         <Link href="/terms" className="hover:text-[#EA4C89]">
           Syarat Layanan
         </Link>{" "}

@@ -240,6 +240,8 @@ export default async function paymentRoutes(server: FastifyInstance) {
   });
 
   // 2. Mayar Webhook (payment.received)
+  // Mayar memvalidasi URL webhook dengan GET/HEAD sebelum menyimpan; balas 200.
+  server.get('/webhook', async () => ({ status: 'ok' }));
   server.post('/webhook', async (request, reply) => {
     try {
       const payload = request.body as any;

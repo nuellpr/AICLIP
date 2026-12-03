@@ -54,6 +54,17 @@ export function startCleanupCron() {
 
       cleanupOldFiles(path.join(__dirname, '../../web/public/renders'), ONE_DAY_MS * 7, undefined, keep);
       cleanupOldFiles(path.join(__dirname, '../../api/public/renders'), ONE_DAY_MS * 7, undefined, keep);
+
+      // Upload source yang tidak dipakai proyek mana pun (ditinggal setelah upload).
+      const projects = await prisma.project.findMany({
+        where: { sourceFileKey: { not: null } },
+        select: { sourceFileKey: true },
+      });
+      const keepUploads = new Set<string>();
+      for (const p of projects) {
+        if (p.sourceFileKey) keepUploads.add(path.basename(p.sourceFileKey));
+      }
+      cleanupOldFiles(path.join(__dirname, '../../api/uploads'), ONE_DAY_MS, undefined, keepUploads);
       
       console.log('[Cleanup] Cleanup complete.');
     } catch (e: any) {

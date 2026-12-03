@@ -1,11 +1,37 @@
 "use client";
 
-import { Save, User, Key, Settings as SettingsIcon, CheckCircle2, Loader2, LogOut, Camera, Lock, Type } from "lucide-react";
+import { Save, User, Key, Settings as SettingsIcon, CheckCircle2, Loader2, LogOut, Camera, Lock, Type, ShieldCheck, AlertCircle, Sparkles, ArrowRight } from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { getStoredUser, AuthUser, clearAuthSession, setAuthSession } from "@/lib/auth";
+
+function Message({ type, text }: { type: 'success' | 'error'; text: string }) {
+  const success = type === 'success';
+  return (
+    <div
+      role="status"
+      className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-xs font-semibold ${
+        success
+          ? 'border-[#6EE7B7]/25 bg-[#6EE7B7]/10 text-[#6EE7B7]'
+          : 'border-[#F87171]/25 bg-[#F87171]/10 text-[#FCA5A5]'
+      }`}
+    >
+      {success ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />}
+      <span className="min-w-0 break-words">{text}</span>
+    </div>
+  );
+}
+
+function FieldLabel({ htmlFor, children, hint }: { htmlFor: string; children: React.ReactNode; hint?: string }) {
+  return (
+    <label htmlFor={htmlFor} className="mb-2 block text-xs font-bold uppercase tracking-[0.12em] text-[#9A96A8]">
+      {children}
+      {hint && <span className="ml-1 font-medium normal-case tracking-normal text-[#6E6D7A]">({hint})</span>}
+    </label>
+  );
+}
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -195,199 +221,268 @@ export default function SettingsPage() {
     }
   };
 
+  const tabs = [
+    { key: 'profile' as const, label: 'Profil', hint: 'Data akun', Icon: User, show: true },
+    { key: 'caption' as const, label: 'Caption Brand', hint: 'Gaya subtitle', Icon: Type, show: true },
+    { key: 'ai' as const, label: 'Admin AI', hint: 'Provider model', Icon: SettingsIcon, show: user?.role === 'ADMIN' },
+    { key: 'billing' as const, label: 'Penagihan', hint: 'Kredit & paket', Icon: Key, show: true },
+  ];
+  const visibleTabs = tabs.filter(tab => tab.show);
+
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold">Pengaturan</h1>
-        <p className="text-[var(--db-gray)] mt-1">Kelola preferensi akun dan konfigurasi AI Anda.</p>
+    <div className="mx-auto max-w-5xl space-y-6 pb-10">
+      {/* Header */}
+      <div className="flex flex-col gap-3 border-b border-[#26242F] pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#EA4C89]">Akun / Pengaturan</p>
+          <h1
+            className="mt-2 text-3xl font-extrabold tracking-tight text-[#F5F3EF]"
+            style={{ fontFamily: 'var(--font-space-grotesk), system-ui, sans-serif' }}
+          >
+            Pengaturan
+          </h1>
+          <p className="mt-1.5 text-sm text-[#9A96A8]">Kelola profil, keamanan akun, dan gaya caption brand kamu.</p>
+        </div>
+        <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#26242F] bg-[#14131D] px-3 py-1.5 text-[11px] font-semibold text-[#9A96A8]">
+          <ShieldCheck className="h-3.5 w-3.5 text-[#6EE7B7]" />
+          Akun terlindungi
+        </span>
       </div>
 
-      <div className="grid gap-8 md:grid-cols-3">
-        {/* Sidebar */}
-        <div className="md:col-span-1 space-y-2 bg-[var(--db-cream)] rounded-xl p-2">
-          <button 
-            onClick={() => setActiveTab('profile')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg font-medium transition-colors ${activeTab === 'profile' ? 'bg-[var(--db-panel)] shadow-sm text-[var(--ink)]' : 'hover:bg-[var(--db-panel)] text-[var(--db-gray)] hover:text-[var(--ink)]'}`}
-          >
-            <User className={`h-5 w-5 ${activeTab === 'profile' ? 'text-[#EA4C89]' : ''}`} /> Profil Akun
-          </button>
+      <div className="grid items-start gap-6 md:grid-cols-[210px_minmax(0,1fr)]">
+        {/* Navigasi section */}
+        <nav aria-label="Bagian pengaturan" className="grid grid-cols-2 gap-1 rounded-2xl border border-[#26242F] bg-[#12111A] p-2 md:sticky md:top-6 md:grid-cols-1">
+          {visibleTabs.map(({ key, label, hint, Icon }) => {
+            const active = activeTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setActiveTab(key)}
+                aria-current={active ? 'true' : undefined}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                  active ? 'bg-[#EA4C89]/12 text-[#F5F3EF]' : 'text-[#9A96A8] hover:bg-white/5 hover:text-[#F5F3EF]'
+                }`}
+              >
+                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#EA4C89]' : ''}`} />
+                <span className="min-w-0">
+                  <span className="block truncate text-xs font-bold">{label}</span>
+                  <span className="block truncate text-[10px] text-[#6E6D7A]">{hint}</span>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
 
-          <button
-            onClick={() => setActiveTab('caption')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg font-medium transition-colors ${activeTab === 'caption' ? 'bg-[var(--db-panel)] shadow-sm text-[var(--ink)]' : 'hover:bg-[var(--db-panel)] text-[var(--db-gray)] hover:text-[var(--ink)]'}`}
-          >
-            <Type className={`h-5 w-5 ${activeTab === 'caption' ? 'text-[#EA4C89]' : ''}`} /> Preset Caption
-          </button>
-
-          {user?.role === 'ADMIN' && (
-            <button
-              onClick={() => setActiveTab('ai')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg font-medium transition-colors ${activeTab === 'ai' ? 'bg-[var(--db-panel)] shadow-sm text-[var(--ink)]' : 'hover:bg-[var(--db-panel)] text-[var(--db-gray)] hover:text-[var(--ink)]'}`}
-            >
-              <SettingsIcon className={`h-5 w-5 ${activeTab === 'ai' ? 'text-[#EA4C89]' : ''}`} /> AI Models
-            </button>
-          )}
-          
-          <button 
-            onClick={() => setActiveTab('billing')}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg font-medium transition-colors ${activeTab === 'billing' ? 'bg-[var(--db-panel)] shadow-sm text-[var(--ink)]' : 'hover:bg-[var(--db-panel)] text-[var(--db-gray)] hover:text-[var(--ink)]'}`}
-          >
-            <Key className={`h-5 w-5 ${activeTab === 'billing' ? 'text-[#EA4C89]' : ''}`} /> Penagihan
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="md:col-span-2 space-y-6">
-          <div className="rounded-2xl border border-[var(--db-line)] bg-[var(--db-panel)] shadow-sm p-6 md:p-8 space-y-6">
-            
-            {activeTab === 'profile' && (
-              <>
-                <div className="flex items-center justify-between border-b border-[var(--db-line)] pb-4">
-                  <h3 className="text-xl font-bold">Profil Akun</h3>
-                  <span className="text-xs px-2 py-1 rounded-full bg-[var(--db-cream)] text-[var(--db-gray)]">{user?.email?.includes('google') || user?.image ? 'Google' : 'Email'}</span>
+        <div className="min-w-0 space-y-5">
+          {activeTab === 'profile' && (
+            <>
+              {/* Profil */}
+              <section className="overflow-hidden rounded-2xl border border-[#26242F] bg-[#12111A]">
+                <div className="flex items-start justify-between gap-3 border-b border-[#26242F] px-4 py-4 sm:px-5">
+                  <div>
+                    <h2 className="text-base font-bold text-[#F5F3EF]">Profil</h2>
+                    <p className="mt-0.5 text-xs text-[#9A96A8]">Foto dan data diri yang tampil di dashboard.</p>
+                  </div>
+                  <span className="shrink-0 rounded-full border border-[#26242F] bg-[#14131D] px-2.5 py-1 text-[10px] font-semibold text-[#9A96A8]">
+                    {user?.email?.includes('google') || user?.image ? 'Google' : 'Email'}
+                  </span>
                 </div>
 
-                {/* Avatar */}
-                <div className="flex items-center gap-5">
-                  <div className="relative">
-                    {previewImage ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={previewImage} alt={user?.name || 'User'} className="h-20 w-20 rounded-2xl object-cover border border-[#EA4C89]/30" />
-                    ) : (
-                      <div className="h-20 w-20 rounded-2xl bg-gradient-to-tr from-[#EA4C89] to-[#7C3AED] flex items-center justify-center font-black text-white text-xl">
-                        {(editName || user?.name || 'DU').substring(0,2).toUpperCase()}
+                <div className="space-y-5 p-4 sm:p-5">
+                  <div className="flex items-center gap-4">
+                    <div className="relative shrink-0">
+                      {previewImage ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={previewImage} alt={user?.name || 'User'} className="h-20 w-20 rounded-2xl border border-[#26242F] object-cover" />
+                      ) : (
+                        <div className="cf-display flex h-20 w-20 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#EA4C89] to-[#7C3AED] text-xl font-extrabold text-white">
+                          {(editName || user?.name || 'DU').substring(0,2).toUpperCase()}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={()=> fileRef.current?.click()}
+                        aria-label="Ganti foto profil"
+                        className="absolute -bottom-2 -right-2 rounded-xl border border-[#07060B] bg-[#EA4C89] p-2 text-white transition-colors hover:bg-[#C32361]"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-[#F5F3EF]">{editName || user?.name || 'Demo User'}</p>
+                      <p className="truncate text-xs text-[#9A96A8]">{user?.email || 'demo@forgeai.web.id'}</p>
+                      <button type="button" onClick={()=> fileRef.current?.click()} className="mt-1 text-[11px] font-semibold text-[#EA4C89] underline underline-offset-2 hover:text-[#F472B6]">
+                        Ganti foto profil
+                      </button>
+                      <input ref={fileRef} type="file" accept="image/*" className="sr-only" onChange={handleImagePick} />
+                      <p className="mt-1 text-[10px] text-[#6E6D7A]">JPG/PNG maks. 2MB.</p>
+                    </div>
+                  </div>
+
+                  {profileMsg && <Message type={profileMsg.type} text={profileMsg.text} />}
+
+                  <div className="space-y-4">
+                    <div>
+                      <FieldLabel htmlFor="profile-name">Nama Lengkap *</FieldLabel>
+                      <input id="profile-name" type="text" value={editName} onChange={e=> setEditName(e.target.value)} placeholder="Nama kamu" className="cf-field" />
+                    </div>
+                    <div>
+                      <FieldLabel htmlFor="profile-email">Alamat Email</FieldLabel>
+                      <input id="profile-email" type="email" value={user?.email || ""} disabled className="cf-field cursor-not-allowed" />
+                      <p className="mt-1.5 text-[11px] text-[#6E6D7A]">Email tidak bisa diubah. Login via Google terhubung ke email ini.</p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <FieldLabel htmlFor="profile-birth">Tanggal Lahir</FieldLabel>
+                        <input id="profile-birth" type="date" value={editBirthDate} onChange={e=> setEditBirthDate(e.target.value)} className="cf-field [color-scheme:dark]" />
                       </div>
-                    )}
-                    <button onClick={()=> fileRef.current?.click()} className="absolute -bottom-2 -right-2 bg-[#EA4C89] hover:bg-[#C32361] text-white p-2 rounded-xl shadow-lg transition-colors" title="Ganti foto">
-                      <Camera className="h-4 w-4" />
+                      <div>
+                        <FieldLabel htmlFor="profile-phone">No. HP / WhatsApp</FieldLabel>
+                        <input id="profile-phone" type="tel" value={editPhone} onChange={e=> setEditPhone(e.target.value)} placeholder="08xxxxxxxxxx" className="cf-field" />
+                      </div>
+                    </div>
+                    <div>
+                      <FieldLabel htmlFor="profile-bio" hint="opsional">Bio</FieldLabel>
+                      <textarea id="profile-bio" rows={3} value={editBio} onChange={e=> setEditBio(e.target.value)} placeholder="Ceritain kamu kreator di niche apa..." className="cf-field resize-none" maxLength={500} />
+                      <p className="mt-1.5 text-right text-[10px] text-[#6E6D7A]">{editBio.length}/500</p>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end border-t border-[#26242F] pt-4">
+                    <button onClick={handleSaveProfile} disabled={isSavingProfile} className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#EA4C89] to-[#7C3AED] px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+                      {isSavingProfile ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Simpan Profil
                     </button>
                   </div>
-                  <div>
-                    <p className="font-bold text-[var(--ink)]">{editName || user?.name || 'Demo User'}</p>
-                    <p className="text-sm text-[var(--db-gray)]">{user?.email || 'demo@clipforge.ai'}</p>
-                    <button onClick={()=> fileRef.current?.click()} className="text-xs text-[#EA4C89] hover:text-[#C32361] mt-1 underline">Ganti foto profil</button>
-                    <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleImagePick} />
-                    <p className="text-[10px] text-[var(--db-gray)] mt-1">JPG/PNG max 2MB. Bisa foto sendiri atau URL Google.</p>
-                  </div>
                 </div>
+              </section>
 
-                {profileMsg && (
-                  <div className={`p-3 rounded-xl text-xs font-medium border ${profileMsg.type==='success' ? 'bg-[#DBF3E8] border-[#DBF3E8] text-[#14532D]' : 'bg-[#FDE3E1] border-[#FDE3E1] text-[#B42318]'}`}>
-                    {profileMsg.text}
-                  </div>
-                )}
-
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-[var(--ink)] mb-2">Nama Lengkap *</label>
-                    <input type="text" value={editName} onChange={e=> setEditName(e.target.value)} placeholder="Nama kamu" className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-[var(--ink)] mb-2">Alamat Email</label>
-                    <input type="email" value={user?.email || ""} disabled className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--db-gray)] font-medium cursor-not-allowed" />
-                    <p className="text-xs text-[var(--db-gray)] mt-1">Email tidak bisa diubah. Login via Google terhubung ke email ini.</p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Keamanan */}
+              <section className="overflow-hidden rounded-2xl border border-[#26242F] bg-[#12111A]">
+                <div className="flex items-start justify-between gap-3 border-b border-[#26242F] px-4 py-4 sm:px-5">
+                  <div className="flex items-start gap-2.5">
+                    <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#EA4C89]" />
                     <div>
-                      <label className="block text-sm font-medium text-[var(--ink)] mb-2">Tanggal Lahir</label>
-                      <input type="date" value={editBirthDate} onChange={e=> setEditBirthDate(e.target.value)} className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89] [color-scheme:light]" />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-[var(--ink)] mb-2">No. HP / WhatsApp</label>
-                      <input type="tel" value={editPhone} onChange={e=> setEditPhone(e.target.value)} placeholder="08xxxxxxxxxx" className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]" />
+                      <h2 className="text-base font-bold text-[#F5F3EF]">Keamanan</h2>
+                      <p className="mt-0.5 text-xs text-[#9A96A8]">Password untuk login email + password.</p>
                     </div>
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-[var(--ink)] mb-2">Bio <span className="text-[var(--db-gray)] font-normal">(opsional)</span></label>
-                    <textarea rows={3} value={editBio} onChange={e=> setEditBio(e.target.value)} placeholder="Ceritain kamu kreator di niche apa..." className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]" maxLength={500} />
-                    <p className="text-xs text-[var(--db-gray)] text-right mt-1">{editBio.length}/500</p>
-                  </div>
+                  <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${hasPassword ? 'border-[#6EE7B7]/25 bg-[#6EE7B7]/10 text-[#6EE7B7]' : 'border-[#26242F] bg-[#14131D] text-[#9A96A8]'}`}>
+                    {hasPassword ? 'Aktif' : 'Google only'}
+                  </span>
                 </div>
 
-                <div className="flex justify-end pt-2">
-                  <button onClick={handleSaveProfile} disabled={isSavingProfile} className="flex items-center gap-2 bg-[#EA4C89] hover:bg-[#C32361] text-white px-6 py-2.5 rounded-xl font-bold transition-colors disabled:opacity-50">
-                    {isSavingProfile ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Simpan Profil
-                  </button>
-                </div>
+                <div className="space-y-4 p-4 sm:p-5">
+                  {passwordMsg && <Message type={passwordMsg.type} text={passwordMsg.text} />}
 
-                {/* Password Section */}
-                <div className="pt-6 border-t border-[var(--db-line)] space-y-4">
-                  <div className="flex items-center gap-2">
-                    <Lock className="h-5 w-5 text-[#EA4C89]" />
-                    <h4 className="font-bold text-[var(--ink)]">Password</h4>
-                    <span className="text-xs text-[var(--db-gray)] ml-2">{hasPassword ? '• sudah ada password' : '• belum ada password (Google only)'}</span>
-                  </div>
-                  {passwordMsg && (
-                    <div className={`p-3 rounded-xl text-xs font-medium border ${passwordMsg.type==='success' ? 'bg-[#DBF3E8] border-[#DBF3E8] text-[#14532D]' : 'bg-[#FDE3E1] border-[#FDE3E1] text-[#B42318]'}`}>
-                      {passwordMsg.text}
-                    </div>
-                  )}
                   {hasPassword && (
                     <div>
-                      <label className="block text-sm font-medium text-[var(--ink)] mb-2">Password Lama</label>
-                      <input type="password" value={oldPassword} onChange={e=> setOldPassword(e.target.value)} placeholder="••••••••" className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]" />
+                      <FieldLabel htmlFor="old-password">Password Lama</FieldLabel>
+                      <input id="old-password" type="password" value={oldPassword} onChange={e=> setOldPassword(e.target.value)} placeholder="••••••••" className="cf-field" />
                     </div>
                   )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="block text-sm font-medium text-[var(--ink)] mb-2">{hasPassword ? 'Password Baru' : 'Buat Password'}</label>
-                      <input type="password" value={newPassword} onChange={e=> setNewPassword(e.target.value)} placeholder="min 8 karakter" className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]" />
+                      <FieldLabel htmlFor="new-password">{hasPassword ? 'Password Baru' : 'Buat Password'}</FieldLabel>
+                      <input id="new-password" type="password" value={newPassword} onChange={e=> setNewPassword(e.target.value)} placeholder="min 8 karakter" className="cf-field" />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-[var(--ink)] mb-2">Konfirmasi Password</label>
-                      <input type="password" value={confirmPassword} onChange={e=> setConfirmPassword(e.target.value)} placeholder="ulang password baru" className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]" />
+                      <FieldLabel htmlFor="confirm-password">Konfirmasi Password</FieldLabel>
+                      <input id="confirm-password" type="password" value={confirmPassword} onChange={e=> setConfirmPassword(e.target.value)} placeholder="ulang password baru" className="cf-field" />
                     </div>
                   </div>
-                  <div className="flex justify-end">
-                    <button onClick={handleSavePassword} disabled={isSavingPassword} className="flex items-center gap-2 bg-[var(--db-panel)] hover:bg-[var(--db-cream)] text-[var(--ink)] border border-[var(--db-line)] px-6 py-2.5 rounded-xl font-bold transition-colors disabled:opacity-50">
+                  <p className="text-[11px] leading-relaxed text-[#6E6D7A]">
+                    Password dipakai kalau mau login pakai email+password. Akun Google tetap bisa login tanpa password.
+                  </p>
+
+                  <div className="flex justify-end border-t border-[#26242F] pt-4">
+                    <button onClick={handleSavePassword} disabled={isSavingPassword} className="inline-flex items-center gap-2 rounded-full border border-[#26242F] bg-[#14131D] px-5 py-2.5 text-xs font-bold text-[#F5F3EF] transition-colors hover:border-[#EA4C89]/50 hover:text-[#EA4C89] disabled:cursor-not-allowed disabled:opacity-50">
                       {isSavingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : <Key className="h-4 w-4" />} {hasPassword ? 'Ganti Password' : 'Simpan Password'}
                     </button>
                   </div>
-                  <p className="text-xs text-[var(--db-gray)]">Password dipakai kalau mau login pakai email+password. Akun Google tetap bisa login tanpa password.</p>
                 </div>
+              </section>
 
-                <div className="pt-4 border-t border-[var(--db-line)]">
+              {/* Logout */}
+              <section className="rounded-2xl border border-[#26242F] bg-[#12111A] p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-[#F5F3EF]">Keluar dari akun</p>
+                    <p className="mt-0.5 text-xs text-[#9A96A8]">Kamu perlu login kembali untuk mengakses dashboard.</p>
+                  </div>
                   <button
                     onClick={() => { clearAuthSession(); router.push('/login'); }}
-                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#FDE3E1] hover:bg-[#FAD5D2] text-[#B42318] border border-transparent px-4 py-3 font-bold transition-colors"
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-[#F87171]/30 bg-[#F87171]/10 px-4 py-2.5 text-xs font-bold text-[#F87171] transition-colors hover:bg-[#F87171]/20"
                   >
-                    <LogOut className="h-4 w-4" /> Keluar / Logout
+                    <LogOut className="h-4 w-4" /> Logout
                   </button>
                 </div>
-              </>
-            )}
+              </section>
+            </>
+          )}
 
-            {activeTab === 'caption' && (
-              <div className="bg-[var(--db-panel)] border border-[var(--db-line)] rounded-xl p-6 space-y-4">
-                <div>
-                  <h3 className="text-lg font-bold text-[var(--ink)]">Preset Caption</h3>
-                  <p className="text-sm text-[var(--db-gray)]">Gaya default untuk semua klip baru. Bisa ditimpa per-klip di halaman edit.</p>
+          {activeTab === 'caption' && (
+            <section className="overflow-hidden rounded-2xl border border-[#26242F] bg-[#12111A]">
+              <div className="border-b border-[#26242F] px-4 py-4 sm:px-5">
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#F5F3EF]">
+                  <Sparkles className="h-4 w-4 text-[#EA4C89]" />
+                  Gaya Caption Brand
+                </h2>
+                <p className="mt-0.5 text-xs text-[#9A96A8]">Gaya default untuk semua klip baru. Bisa ditimpa per-klip di halaman edit.</p>
+              </div>
+
+              <div className="space-y-5 p-4 sm:p-5">
+                {/* Preview */}
+                <div className="relative flex min-h-[140px] items-center justify-center overflow-hidden rounded-xl border border-[#26242F] bg-[radial-gradient(circle_at_30%_20%,rgba(234,76,137,0.18),transparent_55%),radial-gradient(circle_at_75%_80%,rgba(124,58,237,0.22),transparent_55%)] px-4 py-6">
+                  <p
+                    className="max-w-full break-words text-center font-black leading-tight"
+                    style={{
+                      fontFamily: captionForm.fontName || 'Impact',
+                      fontSize: `${Math.min(Number(captionForm.fontSize) || 48, 44)}px`,
+                      color: captionForm.textColor || '#FFFFFF',
+                      WebkitTextStroke: `1px ${captionForm.strokeColor || '#000000'}`,
+                      textShadow: '0 2px 12px rgba(0,0,0,0.55)',
+                    }}
+                  >
+                    Contoh <span style={{ color: captionForm.activeWordColor || '#FFFF00' }}>caption</span> brand
+                  </p>
+                  <span className="absolute left-2 top-2 rounded-full border border-[#26242F] bg-[#07060B]/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#9A96A8]">
+                    Preview
+                  </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <label className="text-sm text-[var(--db-gray)]">Font
-                    <input value={captionForm.fontName || ''} onChange={(e) => setCaptionForm({ ...captionForm, fontName: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-lg border border-[var(--db-line)] bg-[var(--db-bg)] text-[var(--ink)]" />
-                  </label>
-                  <label className="text-sm text-[var(--db-gray)]">Ukuran Font
-                    <input type="number" min={12} max={120} value={captionForm.fontSize ?? 48} onChange={(e) => setCaptionForm({ ...captionForm, fontSize: Number(e.target.value) })} className="mt-1 w-full px-3 py-2 rounded-lg border border-[var(--db-line)] bg-[var(--db-bg)] text-[var(--ink)]" />
-                  </label>
-                  <label className="text-sm text-[var(--db-gray)]">Warna Teks
-                    <input type="color" value={captionForm.textColor || '#FFFFFF'} onChange={(e) => setCaptionForm({ ...captionForm, textColor: e.target.value })} className="mt-1 w-full h-10 rounded-lg border border-[var(--db-line)] bg-[var(--db-bg)]" />
-                  </label>
-                  <label className="text-sm text-[var(--db-gray)]">Warna Sorotan (karaoke)
-                    <input type="color" value={captionForm.activeWordColor || '#FFFF00'} onChange={(e) => setCaptionForm({ ...captionForm, activeWordColor: e.target.value })} className="mt-1 w-full h-10 rounded-lg border border-[var(--db-line)] bg-[var(--db-bg)]" />
-                  </label>
-                  <label className="text-sm text-[var(--db-gray)]">Posisi
-                    <select value={captionForm.position || 'bottom'} onChange={(e) => setCaptionForm({ ...captionForm, position: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-lg border border-[var(--db-line)] bg-[var(--db-bg)] text-[var(--ink)]">
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <FieldLabel htmlFor="caption-font">Font</FieldLabel>
+                    <input id="caption-font" value={captionForm.fontName || ''} onChange={(e) => setCaptionForm({ ...captionForm, fontName: e.target.value })} className="cf-field" />
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="caption-size">Ukuran Font</FieldLabel>
+                    <input id="caption-size" type="number" min={12} max={120} value={captionForm.fontSize ?? 48} onChange={(e) => setCaptionForm({ ...captionForm, fontSize: Number(e.target.value) })} className="cf-field" />
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="caption-text-color">Warna Teks</FieldLabel>
+                    <input id="caption-text-color" type="color" value={captionForm.textColor || '#FFFFFF'} onChange={(e) => setCaptionForm({ ...captionForm, textColor: e.target.value })} className="h-11 w-full cursor-pointer rounded-xl border border-[#26242F] bg-[#0F0E16] p-1" />
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="caption-active-color">Warna Sorotan (karaoke)</FieldLabel>
+                    <input id="caption-active-color" type="color" value={captionForm.activeWordColor || '#FFFF00'} onChange={(e) => setCaptionForm({ ...captionForm, activeWordColor: e.target.value })} className="h-11 w-full cursor-pointer rounded-xl border border-[#26242F] bg-[#0F0E16] p-1" />
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="caption-position">Posisi</FieldLabel>
+                    <select id="caption-position" value={captionForm.position || 'bottom'} onChange={(e) => setCaptionForm({ ...captionForm, position: e.target.value })} className="cf-field cursor-pointer">
                       <option value="bottom">Bawah</option>
                       <option value="center">Tengah</option>
                       <option value="top">Atas</option>
                     </select>
-                  </label>
-                  <label className="text-sm text-[var(--db-gray)]">Margin Bawah (px)
-                    <input type="number" min={0} max={600} value={captionForm.marginBottom ?? 150} onChange={(e) => setCaptionForm({ ...captionForm, marginBottom: Number(e.target.value) })} className="mt-1 w-full px-3 py-2 rounded-lg border border-[var(--db-line)] bg-[var(--db-bg)] text-[var(--ink)]" />
-                  </label>
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="caption-margin">Margin Bawah (px)</FieldLabel>
+                    <input id="caption-margin" type="number" min={0} max={600} value={captionForm.marginBottom ?? 150} onChange={(e) => setCaptionForm({ ...captionForm, marginBottom: Number(e.target.value) })} className="cf-field" />
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
+
+                <div className="flex flex-wrap items-center gap-3 border-t border-[#26242F] pt-4">
                   <button
                     onClick={async () => {
                       setCaptionLoading(true); setCaptionSaved(false);
@@ -397,123 +492,141 @@ export default function SettingsPage() {
                       } finally { setCaptionLoading(false); }
                     }}
                     disabled={captionLoading}
-                    className="px-4 py-2 rounded-lg bg-[#EA4C89] text-white font-medium hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#EA4C89] to-[#7C3AED] px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                   >
+                    {captionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                     {captionLoading ? 'Menyimpan...' : 'Simpan Preset'}
                   </button>
-                  {captionSaved && <span className="text-sm text-green-500">Tersimpan!</span>}
+                  {captionSaved && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#6EE7B7]/25 bg-[#6EE7B7]/10 px-3 py-1.5 text-[11px] font-bold text-[#6EE7B7]">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Tersimpan!
+                    </span>
+                  )}
                 </div>
               </div>
-            )}
+            </section>
+          )}
 
-            {activeTab === 'ai' && (
-              <>
-                <div className="flex items-center gap-2 border-b border-[var(--db-line)] pb-4">
-                  <SettingsIcon className="h-5 w-5 text-[#EA4C89]" />
-                  <h3 className="text-xl font-bold">Provider Type</h3>
+          {activeTab === 'ai' && (
+            <section className="overflow-hidden rounded-2xl border border-[#26242F] bg-[#12111A]">
+              <div className="flex items-start gap-2.5 border-b border-[#26242F] px-4 py-4 sm:px-5">
+                <SettingsIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#EA4C89]" />
+                <div>
+                  <h2 className="text-base font-bold text-[#F5F3EF]">Admin AI</h2>
+                  <p className="mt-0.5 text-xs text-[#9A96A8]">Provider dan model default untuk analisis proyek.</p>
                 </div>
-                
-                <div className="space-y-6">
-                  <div>
-                    <select 
-                      value={provider}
-                      onChange={handleProviderChange}
-                      className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89] appearance-none"
-                    >
-                      <option value="google-gemini">Google Gemini</option>
-                      <option value="openai">OpenAI</option>
-                      <option value="groq">Groq</option>
-                      <option value="b-ai">B.ai (single key)</option>
-                      <option value="custom">Custom / Local</option>
-                    </select>
-                  </div>
+                <span className="ml-auto shrink-0 rounded-full border border-[#EA4C89]/25 bg-[#EA4C89]/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#F9A8D4]">
+                  Admin
+                </span>
+              </div>
 
-                  <div className="pt-4 flex items-center gap-2 border-b border-[var(--db-line)] pb-4">
-                    <Key className="h-5 w-5 text-[#EA4C89]" />
-                    <h3 className="text-xl font-bold">API Configuration</h3>
-                  </div>
+              <div className="space-y-5 p-4 sm:p-5">
+                <div>
+                  <FieldLabel htmlFor="ai-provider">Provider</FieldLabel>
+                  <select
+                    id="ai-provider"
+                    value={provider}
+                    onChange={handleProviderChange}
+                    className="cf-field cursor-pointer"
+                  >
+                    <option value="google-gemini">Google Gemini</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="groq">Groq</option>
+                    <option value="b-ai">B.ai (single key)</option>
+                    <option value="custom">Custom / Local</option>
+                  </select>
+                </div>
 
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-medium text-[var(--ink)] mb-2">API Key</label>
-                      <div className="flex items-center gap-3 rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--db-gray)]">
-                        <Lock className="h-4 w-4 text-emerald-600 shrink-0" />
-                        <span className="text-sm">API key & base URL dikelola server lewat env B_AI_* — tidak perlu diisi.</span>
-                      </div>
-                    </div>
-                    
-                    <div>
-                      <label className="block text-sm font-medium text-[var(--ink)] mb-2">Model</label>
-                      <div className="flex gap-2">
-                        {availableModels.length > 0 ? (
-                          <select
-                            value={model}
-                            onChange={(e) => setModel(e.target.value)}
-                            className="flex-1 rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]"
-                          >
-                            {availableModels.map(m => (
-                              <option key={m} value={m}>{m}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input 
-                            type="text" 
-                            placeholder="gpt-4o-mini" 
-                            value={model}
-                            onChange={(e) => setModel(e.target.value)}
-                            className="flex-1 rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]"
-                          />
-                        )}
-                        
-                        <button 
-                          onClick={handleLoadModels}
-                          disabled={isLoadingModels}
-                          className="px-6 rounded-lg bg-[var(--db-panel)] hover:bg-[var(--db-cream)] text-[var(--ink)] border border-[var(--db-line)] font-medium transition-colors flex items-center gap-2"
-                        >
-                          {isLoadingModels ? <Loader2 className="h-4 w-4 animate-spin" /> : "Load"}
-                        </button>
-                      </div>
-                    </div>
+                <div className="flex items-start gap-2.5 rounded-xl border border-[#26242F] bg-[#14131D] px-3.5 py-3">
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#6EE7B7]" />
+                  <p className="text-xs leading-relaxed text-[#9A96A8]">
+                    API key & base URL dikelola server lewat env <span className="font-mono text-[#F5F3EF]">B_AI_*</span> — tidak perlu diisi.
+                  </p>
+                </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-[var(--ink)] mb-2">System Message <span className="text-[var(--db-gray)] font-normal">(Opsional)</span></label>
-                      <textarea 
-                        rows={3}
-                        placeholder="Instruksi kustom untuk mendeteksi highlight..." 
-                        value={systemMessage}
-                        onChange={(e) => setSystemMessage(e.target.value)}
-                        className="w-full rounded-lg border border-transparent bg-[var(--db-cream)] px-4 py-3 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]"
+                <div>
+                  <FieldLabel htmlFor="ai-model">Model</FieldLabel>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    {availableModels.length > 0 ? (
+                      <select
+                        id="ai-model"
+                        value={model}
+                        onChange={(e) => setModel(e.target.value)}
+                        className="cf-field flex-1 cursor-pointer"
+                      >
+                        {availableModels.map(m => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id="ai-model"
+                        type="text"
+                        placeholder="gpt-4o-mini"
+                        value={model}
+                        onChange={(e) => setModel(e.target.value)}
+                        className="cf-field flex-1"
                       />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end pt-6 border-t border-[var(--db-line)]">
-                    <button 
-                      onClick={handleSaveAi}
-                      disabled={isSaving}
-                      className="flex items-center gap-2 bg-[#EA4C89] hover:bg-[#C32361] text-white px-6 py-2 rounded-lg font-medium transition-colors disabled:opacity-50"
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleLoadModels}
+                      disabled={isLoadingModels}
+                      className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-[#26242F] bg-[#14131D] px-5 py-2.5 text-xs font-bold text-[#F5F3EF] transition-colors hover:border-[#EA4C89]/50 hover:text-[#EA4C89] disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : (isSaved ? <CheckCircle2 className="h-4 w-4" /> : <Save className="h-4 w-4" />)} 
-                      {isSaved ? "Tersimpan!" : "Simpan Pengaturan"}
+                      {isLoadingModels ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Load Model'}
                     </button>
                   </div>
                 </div>
-              </>
-            )}
 
-            {activeTab === 'billing' && (
-              <>
-                <h3 className="text-xl font-bold border-b border-[var(--db-line)] pb-4">Penagihan & Paket</h3>
-                <div className="py-8 text-center text-[var(--db-gray)] space-y-4">
-                  <p>Kelola kredit, riwayat transaksi, dan pembelian paket di halaman penagihan.</p>
-                  <Link href="/dashboard/billing" className="inline-block bg-[#EA4C89] hover:bg-[#C32361] text-white font-extrabold px-6 py-3 rounded-2xl text-sm transition-all">
-                    Buka Halaman Penagihan
-                  </Link>
+                <div>
+                  <FieldLabel htmlFor="ai-system" hint="opsional">System Message</FieldLabel>
+                  <textarea
+                    id="ai-system"
+                    rows={3}
+                    placeholder="Instruksi kustom untuk mendeteksi highlight..."
+                    value={systemMessage}
+                    onChange={(e) => setSystemMessage(e.target.value)}
+                    className="cf-field resize-none"
+                  />
                 </div>
-              </>
-            )}
 
-          </div>
+                <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#26242F] pt-4">
+                  {isSaved && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#6EE7B7]/25 bg-[#6EE7B7]/10 px-3 py-1.5 text-[11px] font-bold text-[#6EE7B7]">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Tersimpan!
+                    </span>
+                  )}
+                  <button
+                    onClick={handleSaveAi}
+                    disabled={isSaving}
+                    className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#EA4C89] to-[#7C3AED] px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    Simpan Pengaturan
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'billing' && (
+            <section className="rounded-2xl border border-[#26242F] bg-[#12111A] p-6 text-center sm:p-10">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#26242F] bg-[#14131D] text-[#EA4C89]">
+                <Key className="h-5 w-5" />
+              </div>
+              <h2 className="mt-4 text-base font-bold text-[#F5F3EF]">Penagihan & Paket</h2>
+              <p className="mx-auto mt-1.5 max-w-sm text-xs leading-relaxed text-[#9A96A8]">
+                Kelola kredit, lihat riwayat transaksi, dan beli paket di halaman penagihan.
+              </p>
+              <Link
+                href="/dashboard/billing"
+                className="mt-5 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#EA4C89] to-[#7C3AED] px-5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90"
+              >
+                Buka Halaman Penagihan <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </section>
+          )}
         </div>
       </div>
     </div>

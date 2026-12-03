@@ -22,7 +22,7 @@ const bricolage = Bricolage_Grotesque({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://forgeai.web.id"),
-  title: "ClipForge AI - Auto Viral Clipping",
+  title: "ForgeAI — Ubah Video Panjang Jadi Klip Viral",
   description:
     "Ubah Video Panjang Menjadi Klip Viral dalam Hitungan Menit. AI Auto-Clipping, Karaoke Subtitle, Skor Momen Viral, render 9:16 Full HD 1080p.",
   keywords: [
@@ -32,17 +32,17 @@ export const metadata: Metadata = {
     "subtitel karaoke",
     "shorts tiktok",
     "forgeai",
-    "clipforge",
+    "forge ai",
   ],
   openGraph: {
-    title: "ClipForge AI - Auto Viral Clipping",
+    title: "ForgeAI — Ubah Video Panjang Jadi Klip Viral",
     description:
       "Ubah Video Panjang Menjadi Puluhan Klip Viral dengan AI. Render 9:16 Full HD 1080p tanpa watermark.",
     url: "https://forgeai.web.id",
-    siteName: "ClipForge AI",
+    siteName: "ForgeAI",
     locale: "id_ID",
     type: "website",
-    images: [{ url: "/logo-cf.jpg", width: 1024, height: 1024, alt: "ClipForge AI" }],
+    images: [{ url: "/logo-cf-wide-light.png", width: 774, height: 373, alt: "ForgeAI" }],
   },
   icons: { icon: "/logo-cf-icon.png", apple: "/logo-cf-icon.png" },
 };

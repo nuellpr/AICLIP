@@ -88,8 +88,8 @@ export function InteractiveWordEditor({
 
   return (
     <div className="rounded-2xl border border-black/[0.08] bg-[var(--db-panel)] p-4 space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
           <h4 className="text-xs font-bold text-primary/80 uppercase tracking-wider flex items-center gap-1.5">
             <Edit3 className="h-3.5 w-3.5" /> Editor Kata Subtitle (Interactive Word-by-Word)
           </h4>
@@ -98,7 +98,7 @@ export function InteractiveWordEditor({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
           <button
             type="button"
             onClick={handleAddWord}

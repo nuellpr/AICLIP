@@ -87,10 +87,18 @@ export async function generateGoldenMoments(vttContent: string, clipCount: numbe
 
   // SINGLE SERVER KEY: semua user memakai key env B_AI_* (b.ai). Key tidak pernah
   // diambil dari ai-config_<userId>.json dan tidak pernah diekspos ke website.
-  const envKey = process.env.B_AI_API_KEY || process.env.BAI_API_KEY || process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY;
-  const envBase = process.env.B_AI_BASE_URL || process.env.BAI_BASE_URL || process.env.AI_BASE_URL || '';
-  const envModel = process.env.B_AI_MODEL || process.env.BAI_MODEL || process.env.AI_MODEL || '';
-  if (envKey) {
+  const envKey = process.env.AI_API_KEY || process.env.B_AI_API_KEY || process.env.BAI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY;
+  const envBase = process.env.AI_BASE_URL || process.env.B_AI_BASE_URL || process.env.BAI_BASE_URL || '';
+  const envModel = process.env.AI_MODEL || process.env.B_AI_MODEL || process.env.BAI_MODEL || '';
+  // Provider server tunggal (mis. BangunWeb): kalau env menyediakan base URL + key,
+  // env selalu menang atas config lama user supaya tidak jatuh ke endpoint/key usang.
+  if (envKey && envBase) {
+    config.apiKey = envKey;
+    config.baseUrl = envBase;
+    if (envModel) config.model = envModel;
+    config.provider = 'b-ai';
+    console.log(`Using server AI provider: model=${config.model} baseUrl=${config.baseUrl} (config: ${configFileName})`);
+  } else if (envKey) {
     // Hormati pilihan provider/model user bila env key untuk provider tsb tersedia
     const userProvider = config.provider || 'b-ai';
     const providerKey =

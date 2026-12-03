@@ -1,11 +1,92 @@
 "use client";
 
 import { useState } from "react";
-import { Upload, Link as LinkIcon, Settings2, ArrowRight, Loader2, Sparkles, PlaySquare, Crop, SplitSquareVertical, Zap, ScanFace, FileVideo, X } from "lucide-react";
+import {
+  Upload,
+  Link as LinkIcon,
+  Settings2,
+  ArrowRight,
+  Loader2,
+  Sparkles,
+  PlaySquare,
+  Crop,
+  SplitSquareVertical,
+  Zap,
+  ScanFace,
+  FileVideo,
+  X,
+  CheckCircle2,
+  ShieldCheck,
+  Languages,
+  Captions,
+  Clapperboard,
+  Ratio,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MotionDiv } from "@/components/Motion";
 import { apiFetch } from "@/lib/api";
+
+const LAYOUT_OPTIONS = [
+  {
+    value: "auto",
+    label: "Auto",
+    description: "AI memilih layout paling cocok untuk tiap klip secara cerdas.",
+    Icon: Sparkles,
+    fast: false,
+  },
+  {
+    value: "fit_blur",
+    label: "Fit + Blur",
+    description: "Seluruh frame terlihat, area kosong diisi latar blur estetik.",
+    Icon: PlaySquare,
+    fast: true,
+  },
+  {
+    value: "crop_blur",
+    label: "Crop + Blur",
+    description: "Video dipotong di tengah, atas-bawah memakai latar blur.",
+    Icon: Crop,
+    fast: true,
+  },
+  {
+    value: "split",
+    label: "Split Screen",
+    description: "Layar terbelah atas-bawah, cocok untuk wawancara atau podcast.",
+    Icon: SplitSquareVertical,
+    fast: false,
+  },
+  {
+    value: "face",
+    label: "Face Tracking",
+    description: "Crop 9:16 mengikuti posisi wajah pembicara secara otomatis.",
+    Icon: ScanFace,
+    fast: false,
+  },
+];
+
+const ASPECT_OPTIONS = [
+  { value: "9:16", label: "9:16", hint: "Vertikal" },
+  { value: "1:1", label: "1:1", hint: "Kotak" },
+  { value: "4:5", label: "4:5", hint: "Feed" },
+];
+
+const DURATION_OPTIONS = [
+  { value: "30-60", label: "30–60 dtk" },
+  { value: "61-180", label: "61–180 dtk" },
+];
+
+const CLIP_COUNT_OPTIONS = [1, 2, 3];
+
+function CompactSummary({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-3 text-sm">
+      <dt className="shrink-0 text-[#9A96A8]">{label}</dt>
+      <dd className="min-w-0 truncate text-right font-semibold text-[#F5F3EF]" title={value}>
+        {value}
+      </dd>
+    </div>
+  );
+}
 
 export default function NewProjectPage() {
   const router = useRouter();
@@ -22,6 +103,7 @@ export default function NewProjectPage() {
   const [language, setLanguage] = useState("id");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedAiModel, setSelectedAiModel] = useState("");
+  const [dragging, setDragging] = useState(false);
 
   const handleSubmit = async () => {
     if (activeTab === 'url' && !url) {
@@ -87,339 +169,444 @@ export default function NewProjectPage() {
       setLoading(false);
     }
   };
-  
+
+  const pickFile = (selected: File | null) => {
+    if (!selected) return;
+    if (selected.size > 500 * 1024 * 1024) {
+      setError("Ukuran file maksimal 500MB");
+      return;
+    }
+    setError("");
+    setFile(selected);
+  };
+
+  const layoutLabel = LAYOUT_OPTIONS.find(option => option.value === layoutMode)?.label || layoutMode;
+  const durationLabel = targetDuration === "61-180" ? "61–180 detik" : "30–60 detik";
+  const languageLabel = language === "en" ? "English" : "Indonesia";
+  const sourceValue = activeTab === 'url'
+    ? (url ? url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : "URL belum diisi")
+    : (file ? file.name : "File belum dipilih");
+  const modelLabel = selectedAiModel ? selectedAiModel.split(":")[1] : "Default server";
+
   return (
-    <MotionDiv 
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5 }}
-      className="max-w-4xl mx-auto space-y-8 relative z-10 pb-20"
-    >
-      <div>
-        <h1 className="text-4xl font-black text-[var(--ink)]">Proyek Baru</h1>
-        <p className="text-[var(--db-gray)] mt-2 text-lg">Pilih sumber video untuk memulai ekstraksi klip viral Anda.</p>
+    <div className="mx-auto max-w-6xl space-y-6 pb-16">
+      {/* Hero */}
+      <div className="flex flex-col gap-3 border-b border-[#26242F] pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#EA4C89]">Workspace / Proyek Baru</p>
+          <h1
+            className="mt-2 text-3xl font-extrabold tracking-tight text-[#F5F3EF] sm:text-4xl"
+            style={{ fontFamily: 'var(--font-space-grotesk), system-ui, sans-serif' }}
+          >
+            Proyek Baru
+          </h1>
+          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-[#9A96A8]">
+            Tempel tautan atau unggah video, lalu biarkan AI menemukan momen terbaik untuk klip viral kamu.
+          </p>
+        </div>
+        <span className="inline-flex w-fit items-center gap-2 rounded-full border border-[#7C3AED]/30 bg-[#7C3AED]/10 px-3 py-1.5 text-xs font-semibold text-[#C4B5FD]">
+          <Sparkles className="h-3.5 w-3.5" />
+          1 kredit per proyek
+        </span>
       </div>
 
       {error && (
-        <MotionDiv initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="bg-[#FDE3E1] text-[#B91C1C] px-5 py-4 rounded-xl font-semibold">
-          {error}
-          {error.toLowerCase().includes('verifikasi email') && (
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await apiFetch('/api/auth/resend-verification', { method: 'POST' });
-                setError(res.ok ? 'Link verifikasi sudah dikirim. Cek inbox dan spam.' : 'Gagal mengirim link verifikasi.');
-              }}
-              className="ml-2 underline"
-            >
-              Kirim ulang link
-            </button>
-          )}
-        </MotionDiv>
-      )}
-
-      <div className="flex gap-4 border-b border-[var(--db-line)] pb-px relative">
-        <button 
-          onClick={() => setActiveTab('url')}
-          className={`flex items-center gap-2 px-6 py-4 font-bold transition-all border-b-2 relative ${activeTab === 'url' ? 'border-[#EA4C89] text-[#EA4C89]' : 'border-transparent text-[var(--db-gray)] hover:text-[var(--ink)] hover:bg-[var(--db-cream)] rounded-t-xl'}`}
-        >
-          <LinkIcon className="h-5 w-5" />
-          Gunakan URL Video
-        </button>
-        <button 
-          onClick={() => setActiveTab('upload')}
-          className={`flex items-center gap-2 px-6 py-4 font-bold transition-all border-b-2 relative ${activeTab === 'upload' ? 'border-[#EA4C89] text-[#EA4C89]' : 'border-transparent text-[var(--db-gray)] hover:text-[var(--ink)] hover:bg-[var(--db-cream)] rounded-t-xl'}`}
-        >
-          <Upload className="h-5 w-5" />
-          Unggah File
-        </button>
-      </div>
-
-      <div className="rounded-2xl glass-panel p-8 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-[#E7E4F9]/60 rounded-full blur-[80px] pointer-events-none -mr-32 -mt-32"></div>
-        {activeTab === 'url' ? (
-          <div className="space-y-6 relative z-10">
-            <div>
-              <label className="block text-sm font-bold text-[var(--ink)] mb-3 uppercase tracking-wider">URL Video (YouTube, TikTok, dll)</label>
-              <div className="relative group">
-                <input 
-                  type="text" 
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://www.youtube.com/watch?v=..." 
-                  className="w-full relative rounded-xl border border-transparent bg-[var(--db-cream)] px-5 py-4 text-[var(--ink)] placeholder-[#6E6D7A] focus:outline-none focus:border-[#EA4C89] focus:ring-1 focus:ring-[#EA4C89]"
-                />
-              </div>
-            </div>
-            
-            <div className="flex items-center gap-3">
-              <input type="checkbox" id="rights" checked={rights} onChange={(e) => setRights(e.target.checked)} className="w-5 h-5 rounded border-black/20 bg-[var(--db-panel)] text-[#EA4C89] focus:ring-[#EA4C89] cursor-pointer accent-[#EA4C89]" />
-              <label htmlFor="rights" className="text-sm text-[var(--db-gray)] cursor-pointer hover:text-[var(--ink)] transition-colors">Saya menyatakan memiliki hak atau izin untuk memproses video ini.</label>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-6 relative z-10">
-            {file ? (
-              <div className="flex items-center justify-between gap-4 rounded-2xl border-2 border-[#EA4C89]/40 bg-[#FDE3E1]/40 p-6">
-                <div className="flex items-center gap-4 min-w-0">
-                  <div className="p-4 rounded-xl bg-[#FDE3E1] text-[#C32361]">
-                    <FileVideo className="h-10 w-10" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-[var(--ink)] truncate">{file.name}</p>
-                    <p className="text-sm text-[var(--db-gray)] mt-1">{(file.size / (1024 * 1024)).toFixed(1)} MB</p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setFile(null)}
-                  className="p-3 rounded-xl bg-[var(--db-panel)] hover:bg-[#FDE3E1] hover:text-[#B91C1C] text-[var(--db-gray)] transition-colors border border-[var(--db-line)]"
-                >
-                  <X className="h-6 w-6" />
-                </button>
-              </div>
-            ) : (
-              <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[var(--db-line)] bg-[var(--db-cream)] p-16 text-center hover:border-[#EA4C89]/50 hover:bg-[#FDE3E1]/30 transition-all cursor-pointer group">
-                <input
-                  type="file"
-                  accept="video/mp4,video/quicktime,video/x-matroska,video/webm"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      if (f.size > 500 * 1024 * 1024) {
-                        setError("Ukuran file maksimal 500MB");
-                        return;
-                      }
-                      setFile(f);
-                    }
-                  }}
-                />
-                <div className="p-4 rounded-full bg-[var(--db-panel)] group-hover:bg-[#FDE3E1] group-hover:scale-110 transition-all duration-300 mb-6 border border-[var(--db-line)]">
-                  <Upload className="h-10 w-10 text-[var(--db-gray)] group-hover:text-[#EA4C89] transition-colors" />
-                </div>
-                <h3 className="text-xl font-bold text-[var(--ink)] group-hover:text-[#C32361] transition-colors">Seret & lepas video ke sini</h3>
-                <p className="mt-2 text-sm text-[var(--db-gray)]">atau klik untuk memilih file dari komputer Anda</p>
-                <div className="mt-6 px-4 py-2 rounded-full bg-[var(--db-panel)] text-xs font-medium text-[var(--db-gray)] border border-[var(--db-line)]">
-                  Mendukung MP4, MOV, MKV, WebM. Maks. 500MB.
-                </div>
-              </label>
+        <div role="alert" className="flex items-start gap-3 rounded-xl border border-[#F87171]/30 bg-[#F87171]/10 px-4 py-3.5 text-sm font-medium text-[#FCA5A5]">
+          <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-[#F87171]" />
+          <div className="min-w-0">
+            <span className="break-words">{error}</span>
+            {error.toLowerCase().includes('verifikasi email') && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await apiFetch('/api/auth/resend-verification', { method: 'POST' });
+                  setError(res.ok ? 'Link verifikasi sudah dikirim. Cek inbox dan spam.' : 'Gagal mengirim link verifikasi.');
+                }}
+                className="ml-2 font-bold underline underline-offset-2 hover:text-white"
+              >
+                Kirim ulang link
+              </button>
             )}
           </div>
-        )}
-      </div>
-
-      {/* Pilih Mode Layout */}
-      <div className="rounded-2xl glass-panel p-8 space-y-8 relative overflow-hidden">
-        <div className="flex items-center gap-4 relative z-10">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EA4C89] text-white font-black text-lg shadow-[0_8px_20px_-8px_rgba(234,76,137,0.5)]">
-            2
-          </div>
-          <h3 className="text-2xl font-bold text-[var(--ink)]">Pilih Mode Layout</h3>
         </div>
+      )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 relative z-10">
-          <MotionDiv
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setLayoutMode('auto')}
-            className={`flex items-start gap-4 p-5 rounded-2xl text-left transition-all glass-card cursor-pointer ${layoutMode === 'auto' ? 'border-[#7C3AED] bg-[#E7E4F9]/50' : 'hover:border-[#7C3AED]/50'}`}
-          >
-            <div className={`p-4 rounded-xl ${layoutMode === 'auto' ? 'bg-[#E7E4F9] text-[#5B3FBF]' : 'bg-[var(--db-cream)] text-[var(--db-gray)]'}`}>
-              <Sparkles className="h-7 w-7" />
-            </div>
-            <div>
-              <div className="font-bold text-xl mb-1 flex items-center gap-2 text-[var(--ink)]">
-                Auto {layoutMode === 'auto' && <span className="text-[#5B3FBF] text-sm">✓</span>}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0 space-y-6">
+          {/* 1. Sumber */}
+          <section className="overflow-hidden rounded-2xl border border-[#26242F] bg-[#12111A]">
+            <div className="flex items-center justify-between gap-3 border-b border-[#26242F] px-4 py-4 sm:px-5">
+              <div className="flex items-center gap-3">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#EA4C89] to-[#7C3AED] text-xs font-extrabold text-white">
+                  1
+                </span>
+                <h2 className="text-base font-bold text-[#F5F3EF]">Pilih Sumber Video</h2>
               </div>
-              <p className="text-sm text-[var(--db-gray)] leading-relaxed">AI analisis konten dan pilih layout paling cocok per klip secara cerdas.</p>
+              <span className="rounded-full border border-[#EA4C89]/25 bg-[#EA4C89]/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#F9A8D4]">
+                Wajib
+              </span>
             </div>
-          </MotionDiv>
 
-          <MotionDiv
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setLayoutMode('fit_blur')}
-            className={`flex items-start gap-4 p-5 rounded-2xl text-left transition-all glass-card cursor-pointer ${layoutMode === 'fit_blur' ? 'border-[#EA4C89] bg-[#FDE3E1]/40' : 'hover:border-[#EA4C89]/50'}`}
-          >
-            <div className={`p-4 rounded-xl ${layoutMode === 'fit_blur' ? 'bg-[#FDE3E1] text-[#C32361]' : 'bg-[var(--db-cream)] text-[var(--db-gray)]'}`}>
-              <PlaySquare className="h-7 w-7" />
-            </div>
-            <div>
-              <div className="font-bold text-xl mb-2 flex items-center gap-2 text-[var(--ink)] flex-wrap">
-                Fit + Blur <span className="text-xs text-[#166534] bg-[#DBF3E8] px-2.5 py-0.5 rounded-full flex items-center gap-1 font-bold"><Zap className="h-3 w-3" /> 2x Cepat</span>
-              </div>
-              <p className="text-sm text-[var(--db-gray)] leading-relaxed">Seluruh frame video terlihat. Area kosong diisi efek latar blur estetik.</p>
-            </div>
-          </MotionDiv>
-
-          <MotionDiv
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setLayoutMode('crop_blur')}
-            className={`flex items-start gap-4 p-5 rounded-2xl text-left transition-all glass-card cursor-pointer ${layoutMode === 'crop_blur' ? 'border-[#EA4C89] bg-[#FDE3E1]/40' : 'hover:border-[#EA4C89]/50'}`}
-          >
-            <div className={`p-4 rounded-xl ${layoutMode === 'crop_blur' ? 'bg-[#FDE3E1] text-[#C32361]' : 'bg-[var(--db-cream)] text-[var(--db-gray)]'}`}>
-              <Crop className="h-7 w-7" />
-            </div>
-            <div>
-              <div className="font-bold text-xl mb-2 flex items-center gap-2 text-[var(--ink)] flex-wrap">
-                Crop + Blur <span className="text-xs text-[#166534] bg-[#DBF3E8] px-2.5 py-0.5 rounded-full flex items-center gap-1 font-bold"><Zap className="h-3 w-3" /> 2x Cepat</span>
-              </div>
-              <p className="text-sm text-[var(--db-gray)] leading-relaxed">Video dipotong rasio 1:1 di tengah. Area atas/bawah menggunakan latar blur.</p>
-            </div>
-          </MotionDiv>
-
-          <MotionDiv
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setLayoutMode('split')}
-            className={`flex items-start gap-4 p-5 rounded-2xl text-left transition-all glass-card cursor-pointer ${layoutMode === 'split' ? 'border-[#EA4C89] bg-[#FDE3E1]/40' : 'hover:border-[#EA4C89]/50'}`}
-          >
-            <div className={`p-4 rounded-xl ${layoutMode === 'split' ? 'bg-[#FDE3E1] text-[#C32361]' : 'bg-[var(--db-cream)] text-[var(--db-gray)]'}`}>
-              <SplitSquareVertical className="h-7 w-7" />
-            </div>
-            <div>
-              <div className="font-bold text-xl mb-1 flex items-center gap-2 text-[var(--ink)]">
-                Split Screen
-              </div>
-              <p className="text-sm text-[var(--db-gray)] leading-relaxed">Layout layar terbelah atas-bawah. Cocok untuk video wawancara/podcast.</p>
-            </div>
-          </MotionDiv>
-
-          <MotionDiv
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setLayoutMode('face')}
-            className={`flex items-start gap-4 p-5 rounded-2xl text-left transition-all glass-card cursor-pointer ${layoutMode === 'face' ? 'border-[#EA4C89] bg-[#FDE3E1]/40' : 'hover:border-[#EA4C89]/50'}`}
-          >
-            <div className={`p-4 rounded-xl ${layoutMode === 'face' ? 'bg-[#FDE3E1] text-[#C32361]' : 'bg-[var(--db-cream)] text-[var(--db-gray)]'}`}>
-              <ScanFace className="h-7 w-7" />
-            </div>
-            <div>
-              <div className="font-bold text-xl mb-1 flex items-center gap-2 text-[var(--ink)]">
-                Face
-              </div>
-              <p className="text-sm text-[var(--db-gray)] leading-relaxed">Crop 9:16 mengikuti posisi wajah pembicara.</p>
-            </div>
-          </MotionDiv>
-        </div>
-      </div>
-
-      <div className="rounded-2xl glass-panel p-8 space-y-8 relative overflow-hidden">
-        <h3 className="text-xl font-bold flex items-center gap-3 text-[var(--ink)]">
-          <div className="p-2 bg-[var(--db-cream)] rounded-lg border border-[var(--db-line)]"><Settings2 className="h-5 w-5 text-[var(--db-gray)]" /></div> Pengaturan AI
-        </h3>
-        
-        <div className="grid gap-8 md:grid-cols-2">
-          <div className="glass-card p-5 rounded-xl">
-            <label className="block text-sm font-bold text-[var(--ink)] mb-3 uppercase tracking-wider">Bahasa Utama</label>
-            <select
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              className="w-full rounded-xl border border-transparent bg-[var(--db-cream)] px-4 py-3.5 text-[var(--ink)] font-medium focus:border-[#EA4C89] focus:outline-none focus:ring-1 focus:ring-[#EA4C89] cursor-pointer"
-            >
-              <option value="id">Indonesia</option>
-              <option value="en">English</option>
-            </select>
-          </div>
-          
-          <div className="glass-card p-5 rounded-xl">
-            <label className="block text-sm font-bold text-[var(--ink)] mb-3 uppercase tracking-wider">Rasio Aspek</label>
-            <div className="grid grid-cols-3 gap-2">
-              {[['9:16', '9:16 Vertikal'], ['1:1', '1:1 Kotak'], ['4:5', '4:5 Feed']].map(([v, label]) => (
+            <div className="space-y-5 p-4 sm:p-5">
+              <div role="tablist" aria-label="Jenis sumber video" className="grid grid-cols-2 gap-1 rounded-xl border border-[#26242F] bg-[#0F0E16] p-1">
                 <button
-                  key={v}
                   type="button"
-                  onClick={() => setAspectRatio(v)}
-                  className={`p-3 rounded-xl text-sm font-semibold transition-all border ${aspectRatio === v ? 'border-[#EA4C89] bg-[#EA4C89] text-white' : 'border-transparent bg-[var(--db-cream)] text-[var(--ink)] hover:border-[#EA4C89]/50'}`}
+                  role="tab"
+                  aria-selected={activeTab === 'url'}
+                  onClick={() => setActiveTab('url')}
+                  className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors ${activeTab === 'url' ? 'bg-[#14131D] text-[#F5F3EF] shadow-[inset_0_0_0_1px_rgba(234,76,137,0.4)]' : 'text-[#9A96A8] hover:text-[#F5F3EF]'}`}
                 >
-                  {label}
+                  <LinkIcon className="h-4 w-4" />
+                  URL Video
                 </button>
-              ))}
-            </div>
-          </div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'upload'}
+                  onClick={() => setActiveTab('upload')}
+                  className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors ${activeTab === 'upload' ? 'bg-[#14131D] text-[#F5F3EF] shadow-[inset_0_0_0_1px_rgba(234,76,137,0.4)]' : 'text-[#9A96A8] hover:text-[#F5F3EF]'}`}
+                >
+                  <Upload className="h-4 w-4" />
+                  Unggah File
+                </button>
+              </div>
 
-          <div className="glass-card p-5 rounded-xl">
-            <label className="block text-sm font-bold text-[var(--ink)] mb-3 uppercase tracking-wider">Target Durasi Klip</label>
-            <select 
-              value={targetDuration}
-              onChange={(e) => setTargetDuration(e.target.value)}
-              className="w-full rounded-xl border border-transparent bg-[var(--db-cream)] px-4 py-3.5 text-[var(--ink)] font-medium focus:border-[#EA4C89] focus:outline-none focus:ring-1 focus:ring-[#EA4C89] cursor-pointer"
-            >
-              <option value="30-60">30 - 60 Detik</option>
-              <option value="61-180">61 - 180 Detik</option>
-            </select>
-          </div>
-          
-          <div className="md:col-span-2 glass-card p-6 rounded-xl">
-            <label className="block text-sm font-bold text-[var(--ink)] mb-3 uppercase tracking-wider flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[#7C3AED]" /> Model AI
-            </label>
-            <select 
-              value={selectedAiModel}
-              onChange={(e) => setSelectedAiModel(e.target.value)}
-              className="w-full rounded-xl border border-transparent bg-[var(--db-cream)] px-4 py-3.5 text-[var(--ink)] font-medium focus:border-[#EA4C89] focus:outline-none focus:ring-1 focus:ring-[#EA4C89] cursor-pointer"
-            >
-              <option value="">Gunakan Default Server (Sesuai Konfigurasi Admin)</option>
-              <option value="google-gemini:gemini-1.5-flash">Gemini 1.5 Flash (Google - Sangat Cepat)</option>
-              <option value="google-gemini:gemini-1.5-pro">Gemini 1.5 Pro (Google - Paling Pintar)</option>
-              <option value="openai:gpt-4o">GPT-4o (OpenAI - Premium)</option>
-              <option value="openai:gpt-4o-mini">GPT-4o Mini (OpenAI - Cepat & Efisien)</option>
-            </select>
-          </div>
-          
-          <div className="md:col-span-2 glass-card p-6 rounded-xl">
-            <label className="block text-sm font-bold text-[var(--ink)] mb-6 flex items-center justify-between uppercase tracking-wider">
-              <span>Jumlah Klip Maksimal</span>
-              <span className="text-[#C32361] font-black text-lg bg-[#FDE3E1] px-3 py-1 rounded-lg">{clipCount} KLIP</span>
-            </label>
-            <input 
-              type="range" 
-              min="1" 
-              max="3" 
-              value={clipCount} 
-              onChange={(e) => setClipCount(parseInt(e.target.value))}
-              className="w-full accent-[#EA4C89] cursor-pointer h-2 bg-[var(--db-cream)] rounded-lg appearance-none"
-            />
-            <div className="flex justify-between text-sm font-medium text-[var(--db-gray)] mt-3 px-1">
-              <span>1</span>
-              <span>2</span>
-              <span>3</span>
-            </div>
-          </div>
+              {activeTab === 'url' ? (
+                <div>
+                  <label htmlFor="video-url" className="mb-2 block text-xs font-bold uppercase tracking-[0.12em] text-[#9A96A8]">
+                    URL Video YouTube / TikTok / Reels
+                  </label>
+                  <div className="relative">
+                    <LinkIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6E6D7A]" />
+                    <input
+                      id="video-url"
+                      type="text"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      placeholder="https://www.youtube.com/watch?v=..."
+                      className="cf-field pl-10"
+                    />
+                  </div>
+                  <p className="mt-2 text-xs text-[#9A96A8]">
+                    Pastikan video bisa diakses publik agar AI dapat memprosesnya.
+                  </p>
 
-          <div className="md:col-span-2 glass-card p-6 rounded-xl">
-            <label className="block text-sm font-bold text-[var(--ink)] mb-3 uppercase tracking-wider flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[#EA4C89]" /> Pencarian Momen Alami (Opsional)
-            </label>
-            <p className="text-sm text-[var(--db-gray)] mb-4">Cari momen spesifik menggunakan bahasa alami (contoh: "Cari momen lucu saat bermain game", "Cari saat pembicara membahas AI"). Biarkan kosong untuk AI mencari momen terbaik secara umum.</p>
-            <input 
-              type="text" 
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Contoh: Cari penjelasan tentang..." 
-              className="w-full relative rounded-xl border border-transparent bg-[var(--db-cream)] px-5 py-4 text-[var(--ink)] placeholder-[#6E6D7A] focus:border-[#EA4C89] focus:outline-none focus:ring-1 focus:ring-[#EA4C89]"
-            />
-          </div>
+                  <label htmlFor="rights" className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-[#26242F] bg-[#14131D] p-4 transition-colors hover:border-[#3A3747]">
+                    <input
+                      type="checkbox"
+                      id="rights"
+                      checked={rights}
+                      onChange={(e) => setRights(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-[#3A3747] accent-[#EA4C89]"
+                    />
+                    <span className="text-xs leading-relaxed text-[#9A96A8]">
+                      Saya menyatakan memiliki hak atau izin untuk memproses video ini.
+                    </span>
+                  </label>
+                </div>
+              ) : (
+                <div>
+                  {file ? (
+                    <div className="flex items-center justify-between gap-4 rounded-xl border border-[#EA4C89]/35 bg-[#EA4C89]/[0.06] p-4">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#EA4C89]/25 bg-[#EA4C89]/10 text-[#F9A8D4]">
+                          <FileVideo className="h-6 w-6" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-[#F5F3EF]">{file.name}</p>
+                          <p className="mt-0.5 text-xs text-[#9A96A8]">
+                            {(file.size / (1024 * 1024)).toFixed(1)} MB · siap diunggah
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setFile(null)}
+                        aria-label="Hapus file terpilih"
+                        className="shrink-0 rounded-lg border border-[#26242F] bg-[#12111A] p-2 text-[#9A96A8] transition-colors hover:border-[#F87171]/40 hover:text-[#F87171]"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <label
+                      data-dragging={dragging}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragging(true);
+                      }}
+                      onDragLeave={(e) => {
+                        e.preventDefault();
+                        setDragging(false);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragging(false);
+                        pickFile(e.dataTransfer.files?.[0] || null);
+                      }}
+                      className="cf-dropzone group flex cursor-pointer flex-col items-center justify-center rounded-xl px-5 py-10 text-center sm:py-12"
+                    >
+                      <input
+                        type="file"
+                        accept="video/mp4,video/quicktime,video/x-matroska,video/webm"
+                        className="sr-only"
+                        onChange={(e) => pickFile(e.target.files?.[0] || null)}
+                      />
+                      <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#26242F] bg-[#14131D] text-[#9A96A8] transition-all duration-200 group-hover:scale-105 group-hover:border-[#EA4C89]/40 group-hover:text-[#EA4C89]">
+                        <Upload className="h-6 w-6" />
+                      </span>
+                      <span className="text-base font-bold text-[#F5F3EF]">
+                        {dragging ? 'Lepas video di sini' : 'Seret & lepas video ke sini'}
+                      </span>
+                      <span className="mt-1 text-xs text-[#9A96A8]">
+                        atau <span className="font-semibold text-[#EA4C89]">klik untuk memilih file</span> dari komputer
+                      </span>
+                      <span className="mt-4 rounded-full border border-[#26242F] bg-[#14131D] px-3 py-1 text-[10px] font-medium text-[#9A96A8]">
+                        MP4, MOV, MKV, WebM · Maks. 500MB
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* 2. Layout */}
+          <section className="overflow-hidden rounded-2xl border border-[#26242F] bg-[#12111A]">
+            <div className="flex items-center justify-between gap-3 border-b border-[#26242F] px-4 py-4 sm:px-5">
+              <div className="flex items-center gap-3">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#26242F] bg-[#14131D] text-xs font-extrabold text-[#C4B5FD]">
+                  2
+                </span>
+                <h2 className="text-base font-bold text-[#F5F3EF]">Mode Layout</h2>
+              </div>
+              <span className="hidden items-center gap-1.5 text-[11px] text-[#9A96A8] sm:flex">
+                <Clapperboard className="h-3.5 w-3.5" />
+                Bisa diubah per klip nanti
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 p-4 sm:grid-cols-2 sm:p-5">
+              {LAYOUT_OPTIONS.map(({ value, label, description, Icon, fast }) => {
+                const selected = layoutMode === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setLayoutMode(value)}
+                    aria-pressed={selected}
+                    className={`relative flex items-start gap-3 rounded-xl border p-4 text-left transition-colors ${
+                      selected
+                        ? 'border-[#EA4C89]/60 bg-[#EA4C89]/[0.07]'
+                        : 'border-[#26242F] bg-[#14131D] hover:border-[#3A3747] hover:bg-[#181722]'
+                    }`}
+                  >
+                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${selected ? 'border-[#EA4C89]/30 bg-[#EA4C89]/10 text-[#EA4C89]' : 'border-[#26242F] bg-[#0F0E16] text-[#9A96A8]'}`}>
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <span className="min-w-0 pr-5">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[#F5F3EF]">{label}</span>
+                        {fast && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#6EE7B7]/25 bg-[#6EE7B7]/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#6EE7B7]">
+                            <Zap className="h-2.5 w-2.5" /> 2x cepat
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-1 block text-xs leading-relaxed text-[#9A96A8]">{description}</span>
+                    </span>
+                    <span className={`absolute right-3 top-3 flex h-4 w-4 items-center justify-center rounded-full border ${selected ? 'border-[#EA4C89] bg-[#EA4C89] text-white' : 'border-[#3A3747]'}`}>
+                      {selected && <CheckCircle2 className="h-3 w-3" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 3. Pengaturan AI */}
+          <section className="overflow-hidden rounded-2xl border border-[#26242F] bg-[#12111A]">
+            <div className="flex items-center justify-between gap-3 border-b border-[#26242F] px-4 py-4 sm:px-5">
+              <div className="flex items-center gap-3">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#26242F] bg-[#14131D] text-xs font-extrabold text-[#C4B5FD]">
+                  3
+                </span>
+                <h2 className="text-base font-bold text-[#F5F3EF]">Pengaturan AI</h2>
+              </div>
+              <span className="hidden items-center gap-1.5 text-[11px] text-[#9A96A8] sm:flex">
+                <Settings2 className="h-3.5 w-3.5" />
+                Opsional
+              </span>
+            </div>
+
+            <div className="space-y-5 p-4 sm:p-5">
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                <div>
+                  <label htmlFor="language" className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#9A96A8]">
+                    <Languages className="h-3.5 w-3.5" /> Bahasa Utama
+                  </label>
+                  <select
+                    id="language"
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    className="cf-field cursor-pointer"
+                  >
+                    <option value="id">Indonesia</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+
+                <div>
+                  <span className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#9A96A8]">
+                    <Ratio className="h-3.5 w-3.5" /> Rasio Aspek
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#26242F] bg-[#0F0E16] p-1">
+                    {ASPECT_OPTIONS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => setAspectRatio(option.value)}
+                        aria-pressed={aspectRatio === option.value}
+                        className={`rounded-lg px-2 py-2 text-center transition-colors ${aspectRatio === option.value ? 'bg-[#EA4C89] text-white' : 'text-[#9A96A8] hover:bg-white/5 hover:text-[#F5F3EF]'}`}
+                      >
+                        <span className="block text-xs font-extrabold">{option.label}</span>
+                        <span className={`block text-[10px] ${aspectRatio === option.value ? 'text-white/80' : 'text-[#6E6D7A]'}`}>{option.hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#9A96A8]">
+                    <Captions className="h-3.5 w-3.5" /> Target Durasi Klip
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#26242F] bg-[#0F0E16] p-1">
+                    {DURATION_OPTIONS.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => setTargetDuration(option.value)}
+                        aria-pressed={targetDuration === option.value}
+                        className={`rounded-lg px-2 py-2.5 text-xs font-bold transition-colors ${targetDuration === option.value ? 'bg-[#7C3AED] text-white' : 'text-[#9A96A8] hover:bg-white/5 hover:text-[#F5F3EF]'}`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#9A96A8]">
+                    <Clapperboard className="h-3.5 w-3.5" /> Jumlah Klip
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#26242F] bg-[#0F0E16] p-1">
+                    {CLIP_COUNT_OPTIONS.map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        onClick={() => setClipCount(count)}
+                        aria-pressed={clipCount === count}
+                        className={`rounded-lg px-2 py-1.5 transition-colors ${clipCount === count ? 'bg-[#EA4C89]/15 text-[#F5F3EF] shadow-[inset_0_0_0_1px_rgba(234,76,137,0.45)]' : 'text-[#9A96A8] hover:bg-white/5 hover:text-[#F5F3EF]'}`}
+                      >
+                        <span className="block text-base font-extrabold leading-tight">{count}</span>
+                        <span className="block text-[9px] font-semibold uppercase tracking-wide">klip</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label htmlFor="ai-model" className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#9A96A8]">
+                    <Sparkles className="h-3.5 w-3.5 text-[#C4B5FD]" /> Model AI
+                  </label>
+                  <select
+                    id="ai-model"
+                    value={selectedAiModel}
+                    onChange={(e) => setSelectedAiModel(e.target.value)}
+                    className="cf-field cursor-pointer"
+                  >
+                    <option value="">Default Server (Sesuai Admin)</option>
+                    <option value="google-gemini:gemini-1.5-flash">Gemini 1.5 Flash (Google - Sangat Cepat)</option>
+                    <option value="google-gemini:gemini-1.5-pro">Gemini 1.5 Pro (Google - Paling Pintar)</option>
+                    <option value="openai:gpt-4o">GPT-4o (OpenAI - Premium)</option>
+                    <option value="openai:gpt-4o-mini">GPT-4o Mini (OpenAI - Cepat & Efisien)</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label htmlFor="moment-query" className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#9A96A8]">
+                    <Sparkles className="h-3.5 w-3.5 text-[#EA4C89]" /> Pencarian Momen Alami
+                    <span className="font-medium normal-case tracking-normal text-[#6E6D7A]">(opsional)</span>
+                  </label>
+                  <input
+                    id="moment-query"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder='Contoh: "cari momen lucu saat bermain game"'
+                    className="cf-field"
+                  />
+                  <p className="mt-2 text-xs leading-relaxed text-[#9A96A8]">
+                    Biarkan kosong agar AI memilih momen terbaik secara umum.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
-      </div>
 
-      <div className="flex flex-col-reverse sm:flex-row justify-end gap-4 pt-6">
-        <Link href="/dashboard" className="px-8 py-4 rounded-xl font-bold text-[var(--db-gray)] hover:text-[var(--ink)] hover:bg-[var(--db-cream)] transition-all text-center border border-[var(--db-line)]">
-          Batal
-        </Link>
-        <button 
-          onClick={handleSubmit}
-          disabled={loading}
-          className="w-full sm:w-auto flex items-center justify-center gap-3 px-8 py-4 rounded-xl font-black bg-[#EA4C89] hover:bg-[#C32361] text-white transition-all disabled:opacity-50 shadow-[0_8px_24px_-8px_rgba(234,76,137,0.5)]"
-        >
-          {loading ? (
-            <><Loader2 className="h-6 w-6 animate-spin text-white" /> <span>Memproses AI...</span></>
-          ) : (
-            <><span>Buat Proyek & Analisis</span> <ArrowRight className="h-6 w-6" /></>
-          )}
-        </button>
+        {/* Ringkasan + CTA */}
+        <aside className="space-y-4 lg:sticky lg:top-6">
+          <section className="rounded-2xl border border-[#26242F] bg-[#12111A] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#F5F3EF]">Ringkasan</h2>
+              <Sparkles className="h-4 w-4 text-[#EA4C89]" />
+            </div>
+            <p className="mt-1 text-xs text-[#9A96A8]">Periksa pengaturan sebelum AI mulai bekerja.</p>
+
+            <dl className="mt-4 space-y-3 border-t border-[#26242F] pt-4">
+              <CompactSummary label="Sumber" value={sourceValue} />
+              <CompactSummary label="Layout" value={layoutLabel} />
+              <CompactSummary label="Rasio" value={aspectRatio} />
+              <CompactSummary label="Durasi" value={durationLabel} />
+              <CompactSummary label="Jumlah" value={`${clipCount} klip`} />
+              <CompactSummary label="Bahasa" value={languageLabel} />
+              <CompactSummary label="Model" value={modelLabel} />
+            </dl>
+
+            <div className="mt-5 border-t border-[#26242F] pt-5">
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={loading}
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#EA4C89] to-[#7C3AED] px-5 py-3.5 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Memproses AI...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Mulai Proses</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </button>
+              <Link
+                href="/dashboard"
+                className="mt-2 flex w-full items-center justify-center rounded-full border border-[#26242F] px-5 py-3 text-sm font-semibold text-[#9A96A8] transition-colors hover:border-[#3A3747] hover:text-[#F5F3EF]"
+              >
+                Batal
+              </Link>
+              <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[11px] text-[#9A96A8]">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#6EE7B7]" />
+                1 kredit dipotong saat proyek diproses
+              </p>
+            </div>
+          </section>
+        </aside>
       </div>
-    </MotionDiv>
+    </div>
   );
 }

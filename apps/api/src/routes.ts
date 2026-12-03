@@ -73,6 +73,14 @@ export default async function routes(server: FastifyInstance) {
     if (usedBytes + (Number.isFinite(contentLength) ? contentLength : 0) > UPLOAD_QUOTA_BYTES) {
       return reply.code(413).send({ error: 'Kuota upload habis. Hapus proyek lama atau hubungi admin.' });
     }
+    // Jaga sisa disk VPS: tolak upload kalau ruang bebas < 512 MB setelah upload.
+    try {
+      const fsStat = fs.statfsSync(uploadsDir);
+      const freeBytes = fsStat.bavail * fsStat.bsize;
+      if (freeBytes - (Number.isFinite(contentLength) ? contentLength : 0) < 512 * 1024 * 1024) {
+        return reply.code(507).send({ error: 'Penyimpanan server hampir penuh. Coba lagi nanti atau hubungi admin.' });
+      }
+    } catch {}
 
     const fileKey = `${Date.now()}_${userId.slice(0, 8)}.mp4`;
     const dest = path.join(uploadsDir, fileKey);
@@ -487,16 +495,19 @@ export default async function routes(server: FastifyInstance) {
     }
 
     // Key server selalu dari env — tidak pernah dikembalikan/ditampilkan ke website
-    const serverKey = !!(process.env.B_AI_API_KEY || process.env.BAI_API_KEY || process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY);
+    const envBase = process.env.AI_BASE_URL || process.env.B_AI_BASE_URL || '';
+    const envKey = process.env.AI_API_KEY || process.env.B_AI_API_KEY || process.env.BAI_API_KEY;
+    const serverKey = !!(envKey || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY);
+    const envManaged = !!(envBase && envKey);
 
     return {
-      provider: config?.provider || 'b-ai',
+      provider: envManaged ? 'b-ai' : (config?.provider || 'b-ai'),
       // baseUrl HANYA dari env — baseUrl dari user tidak pernah dipakai server
       // (mencegah SSRF/kebocoran API key server ke URL arbitrer).
-      baseUrl: process.env.B_AI_BASE_URL || '',
+      baseUrl: envBase,
       apiKey: '',
       apiKeySet: serverKey,
-      model: process.env.B_AI_MODEL || config?.model || '',
+      model: envManaged ? (process.env.AI_MODEL || '') : (process.env.AI_MODEL || process.env.B_AI_MODEL || config?.model || ''),
       systemMessage: config?.systemMessage || ''
     };
   });
@@ -535,15 +546,17 @@ export default async function routes(server: FastifyInstance) {
     const { provider } = request.body as any;
     // baseUrl dari body diabaikan sepenuhnya (anti SSRF) — server key/base
     // selalu dari env.
-    const envBase = process.env.B_AI_BASE_URL || undefined;
+    const envBase = process.env.AI_BASE_URL || process.env.B_AI_BASE_URL || undefined;
 
-    // b-ai pakai daftar model gratis server — tanpa key dari client
+    // b-ai pakai model server dari env (BangunWeb); fallback daftar lama.
     if (provider === 'b-ai') {
-      return { models: ['deepseek-v4-flash', 'qwen3.8-flash', 'hy3', 'glm-5.3-flash'] };
+      const envModel = process.env.AI_MODEL || process.env.B_AI_MODEL;
+      const defaults = ['deepseek-v4-flash', 'qwen3.8-flash', 'hy3', 'glm-5.3-flash'];
+      return { models: envModel ? [envModel, ...defaults.filter((m) => m !== envModel)] : defaults };
     }
 
     // Untuk provider lain, pakai server key dari env
-    const envKey = process.env.B_AI_API_KEY || process.env.BAI_API_KEY || process.env.AI_API_KEY || process.env.OPENAI_API_KEY;
+    const envKey = process.env.AI_API_KEY || process.env.B_AI_API_KEY || process.env.BAI_API_KEY || process.env.OPENAI_API_KEY;
     const apiKey = envKey;
 
     if (!apiKey && provider !== 'google-gemini') return { models: [] };

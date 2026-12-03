@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { CreditCard, Check, Zap, Sparkles, Clock, ArrowRight, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { CreditCard, Check, Zap, Sparkles, Clock, ArrowRight, ShieldCheck, RefreshCw, AlertCircle, CheckCircle2, Coins, Wallet } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 
 interface Transaction {
@@ -22,6 +22,46 @@ interface Subscription {
   status: string;
   credits: number;
 }
+
+const PLAN_CREDITS: Record<string, number> = { FREE: 2, STANDAR: 30, CREATOR: 30, PRO: 100 };
+
+const PLAN_LABELS: Record<string, string> = {
+  FREE: 'Free',
+  STANDAR: 'Standar',
+  CREATOR: 'Creator',
+  PRO: 'Pro',
+};
+
+const SUBSCRIPTION_PLANS = [
+  {
+    id: 'STANDAR',
+    name: 'Standar',
+    price: 30000,
+    description: 'Cocok untuk kreator konten harian TikTok & Shorts.',
+    accent: '#EA4C89',
+    popular: true,
+    benefits: [
+      '30 Kredit AI Video',
+      'Akses Semua Model AI (DeepSeek, Gemini, GPT-4o)',
+      'Export Video 1080p HD Tanpa Watermark',
+      'Auto Subtitle Bahasa Gaul & Animasi',
+    ],
+  },
+  {
+    id: 'PRO',
+    name: 'Pro',
+    price: 50000,
+    description: 'Untuk kreator konten yang lebih produktif & agensi kecil.',
+    accent: '#7C3AED',
+    popular: false,
+    benefits: [
+      '100 Kredit AI Video',
+      'Prioritas Render Antrean Cepat',
+      'Akses Semua Fitur Re-framing 9:16',
+      'Dukungan Pelanggan VIP',
+    ],
+  },
+];
 
 export default function BillingPage() {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
@@ -159,107 +199,160 @@ export default function BillingPage() {
     switch (status.toUpperCase()) {
       case 'SETTLEMENT':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-[#DBF3E8] text-[#14532D] px-2.5 py-1 rounded-full">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Berhasil
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#6EE7B7]/25 bg-[#6EE7B7]/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#6EE7B7]">
+            <CheckCircle2 className="h-3 w-3" /> Berhasil
           </span>
         );
       case 'PENDING':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-[#FDF3D8] text-[#854D0E] px-2.5 py-1 rounded-full">
-            <Clock className="w-3.5 h-3.5" /> Menunggu Pembayaran
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#FBBF24]/25 bg-[#FBBF24]/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#FBBF24]">
+            <Clock className="h-3 w-3" /> Pending
           </span>
         );
       case 'EXPIRED':
+      case 'FAILED':
+      case 'CANCELLED':
+      case 'DENIED':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-[#FDE3E1] text-[#B42318] px-2.5 py-1 rounded-full">
-            <AlertCircle className="w-3.5 h-3.5" /> Kadaluarsa
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#F87171]/25 bg-[#F87171]/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#F87171]">
+            <AlertCircle className="h-3 w-3" /> Gagal
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-[var(--db-cream)] text-[var(--db-gray)] px-2.5 py-1 rounded-full">
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#26242F] bg-[#14131D] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#9A96A8]">
             {status}
           </span>
         );
     }
   };
 
+  const activePlan = (subscription?.plan || 'FREE').toUpperCase();
+  const credits = subscription?.credits ?? 0;
+  const totalCredits = Math.max(PLAN_CREDITS[activePlan] ?? 0, credits, 1);
+  const creditPercent = Math.min(100, Math.round((credits / totalCredits) * 100));
+  const activePlanLabel = PLAN_LABELS[activePlan] || activePlan;
+
   return (
-    <div className="space-y-8 max-w-6xl mx-auto">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--db-line)] pb-6">
+    <div className="mx-auto max-w-6xl space-y-6 pb-10">
+      {/* Header */}
+      <div className="flex flex-col gap-4 border-b border-[#26242F] pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-3">
-            <CreditCard className="h-8 w-8 text-[#EA4C89]" />
-            <span>Langganan & Pembelian Kredit</span>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#EA4C89]">Akun / Billing</p>
+          <h1
+            className="mt-2 flex items-center gap-2.5 text-3xl font-extrabold tracking-tight text-[#F5F3EF]"
+            style={{ fontFamily: 'var(--font-space-grotesk), system-ui, sans-serif' }}
+          >
+            <CreditCard className="h-7 w-7 shrink-0 text-[#EA4C89]" />
+            Langganan & Kredit
           </h1>
-          <p className="text-sm text-[var(--db-gray)] mt-1">
-            Pilih paket langganan atau top-up kredit AI instan menggunakan QRIS, GoPay, Transfer Bank, atau Kartu Kredit.
+          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-[#9A96A8]">
+            Top-up kredit AI atau pilih paket bulanan. Pembayaran via QRIS, GoPay, transfer bank, dan kartu kredit.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={() => fetchData()}
           disabled={loading}
-          className="self-start md:self-auto flex items-center gap-2 bg-[var(--db-panel)] hover:bg-[var(--db-cream)] text-[var(--ink)] px-4 py-2 rounded-xl text-xs font-semibold transition-all border border-[var(--db-line)] disabled:opacity-50"
+          className="inline-flex w-fit items-center gap-2 rounded-full border border-[#26242F] bg-[#14131D] px-4 py-2.5 text-xs font-semibold text-[#F5F3EF] transition-colors hover:border-[#EA4C89]/45 hover:text-[#EA4C89] disabled:opacity-50"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh Data</span>
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Refresh Data
         </button>
       </div>
 
       {error && (
-        <div className="p-4 rounded-2xl bg-[#FDE3E1] border border-[#FDE3E1] text-[#B42318] text-sm flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          <span>{error}</span>
+        <div role="alert" className="flex items-start gap-3 rounded-xl border border-[#F87171]/30 bg-[#F87171]/10 px-4 py-3.5 text-sm font-medium text-[#FCA5A5]">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+          <span className="min-w-0 break-words">{error}</span>
         </div>
       )}
 
-      {/* Credit Summary Card */}
-      <div className="relative rounded-3xl glass-card p-6 md:p-8 overflow-hidden border border-[var(--db-line)] bg-[var(--db-panel)] shadow-[0_12px_32px_-16px_rgba(13,12,34,0.12)]">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-[#EA4C89]/10 rounded-full blur-3xl -mr-20 -mt-20 pointer-events-none"></div>
+      {/* Kredit + paket aktif */}
+      <div className="grid gap-5 lg:grid-cols-3">
+        <section className="relative overflow-hidden rounded-[20px] border border-[#26242F] bg-[#12111A] p-5 sm:p-6 lg:col-span-2">
+          <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[#EA4C89]/20 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-[#7C3AED]/20 blur-3xl" />
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 relative z-10">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-[#C32361] bg-[#FDE3E1] px-3 py-1 rounded-full">
-                Status Paket Anda
-              </span>
-              <span className={`text-xs font-bold px-3 py-1 rounded-full ${(subscription?.plan || 'FREE').toUpperCase() === 'PRO' ? 'bg-[#EA4C89] text-white' : 'bg-[var(--db-cream)] text-[var(--db-gray)]'}`}>
-                {subscription?.plan || 'FREE'}
+          <div className="relative">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#9A96A8]">
+                  <Coins className="h-3.5 w-3.5 text-[#EA4C89]" /> Kredit AI Tersisa
+                </p>
+                <p className="cf-display mt-2 text-5xl font-extrabold leading-none text-[#F5F3EF] sm:text-6xl">
+                  {loading && !subscription ? '—' : credits}
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EA4C89]/30 bg-[#EA4C89]/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide text-[#F9A8D4]">
+                Paket {activePlanLabel}
               </span>
             </div>
-            <p className="text-4xl sm:text-5xl font-black text-[var(--ink)] mt-2">
-              {subscription?.credits ?? 0} <span className="text-lg font-bold text-[var(--db-gray)]">Kredit AI Tersisa</span>
-            </p>
-            <p className="text-xs text-[var(--db-gray)] mt-2">
-              1 Kredit = 1 Proyek (1 URL YouTube menghasilkan 3 klip viral).
-            </p>
-          </div>
 
-          <div className="flex items-center gap-3 bg-[var(--db-cream)] p-4 rounded-2xl border border-[var(--db-line)]">
-            <ShieldCheck className="w-8 h-8 text-[#EA4C89] flex-shrink-0" />
-            <div className="text-xs">
-              <p className="font-bold text-[var(--ink)]">Pembayaran Aman 100%</p>
-              <p className="text-[var(--db-gray)]">Didukung oleh iPaymu • QRIS, VA, e-Wallet</p>
+            <div className="mt-6">
+              <div className="flex items-center justify-between gap-3 text-[11px] font-semibold text-[#9A96A8]">
+                <span>{credits} / {totalCredits} kredit</span>
+                <span>{creditPercent}% tersisa</span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#26242F]">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#EA4C89] to-[#7C3AED] transition-[width] duration-500"
+                  style={{ width: `${creditPercent}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-col gap-2 border-t border-[#26242F] pt-4 text-xs text-[#9A96A8] sm:flex-row sm:items-center sm:justify-between">
+              <p>1 kredit = 1 proyek (1 URL YouTube menghasilkan 3 klip viral).</p>
+              <p className="inline-flex items-center gap-1.5 font-semibold text-[#6EE7B7]">
+                <ShieldCheck className="h-4 w-4 shrink-0" /> Pembayaran aman via Mayar
+              </p>
             </div>
           </div>
-        </div>
+        </section>
+
+        <section className="flex flex-col rounded-[20px] border border-[#26242F] bg-[#14131D] p-5 sm:p-6">
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#9A96A8]">Paket Aktif</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <h2 className="cf-display text-2xl font-extrabold text-[#F5F3EF]">{activePlanLabel}</h2>
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#6EE7B7]/25 bg-[#6EE7B7]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#6EE7B7]">
+              <Check className="h-2.5 w-2.5" /> Aktif
+            </span>
+          </div>
+          <p className="mt-1 text-xs capitalize text-[#9A96A8]">
+            Status langganan: {(subscription?.status || 'aktif').toLowerCase()}
+          </p>
+
+          <ul className="mt-4 space-y-2.5 text-xs text-[#9A96A8]">
+            <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#6EE7B7]" /> {credits} kredit tersedia</li>
+            <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#6EE7B7]" /> Akses semua model AI</li>
+            <li className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#6EE7B7]" /> Export 1080p tanpa watermark</li>
+          </ul>
+
+          <a
+            href="#paket"
+            className="mt-auto inline-flex items-center gap-1.5 pt-5 text-xs font-bold text-[#EA4C89] transition-colors hover:text-[#F472B6]"
+          >
+            Lihat semua paket <ArrowRight className="h-3.5 w-3.5" />
+          </a>
+        </section>
       </div>
 
-      {/* Subscription Plans */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      {/* Paket langganan */}
+      <section id="paket" className="space-y-4 scroll-mt-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-xl font-bold text-[var(--ink)] flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-[#7C3AED]" />
-              <span>Paket Berlangganan Hemat</span>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-[#F5F3EF]">
+              <Sparkles className="h-5 w-5 text-[#7C3AED]" />
+              Paket Berlangganan Hemat
             </h2>
-            <p className="text-xs text-[var(--db-gray)]">Dapatkan alokasi kredit AI lebih besar dengan harga lebih terjangkau.</p>
+            <p className="mt-1 text-xs text-[#9A96A8]">Alokasi kredit lebih besar dengan harga lebih terjangkau.</p>
           </div>
-          <div>
-            <label htmlFor="promo-code" className="block text-[10px] font-bold uppercase tracking-wider text-[var(--db-gray)] mb-1.5">
-              Kode Referal (opsional)
+
+          <div className="w-full sm:w-auto">
+            <label htmlFor="promo-code" className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-[#9A96A8]">
+              Kode Promo <span className="font-medium normal-case tracking-normal text-[#6E6D7A]">(opsional)</span>
             </label>
             <div className="flex items-center gap-2">
               <input
@@ -270,221 +363,175 @@ export default function BillingPage() {
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); checkPromo(); } }}
                 placeholder="Mis. FORGE1"
                 maxLength={20}
-                className="w-full sm:w-48 bg-[var(--db-panel)] border border-[var(--db-line)] focus:border-[#EA4C89] outline-none rounded-xl px-3 py-2 text-sm font-bold tracking-wider text-[var(--ink)] placeholder:font-normal placeholder:tracking-normal placeholder:text-[var(--db-gray)]"
+                className="cf-field w-full py-2 text-xs font-bold tracking-wider sm:w-40"
               />
               <button
                 type="button"
                 onClick={checkPromo}
                 disabled={!promoCode.trim() || checkingPromo}
-                className="shrink-0 text-xs font-bold px-3 py-2 rounded-xl border border-[var(--db-line)] text-[var(--ink)] hover:border-[#EA4C89] disabled:opacity-40 disabled:cursor-not-allowed"
+                className="shrink-0 rounded-full border border-[#26242F] bg-[#14131D] px-4 py-2 text-xs font-bold text-[#F5F3EF] transition-colors hover:border-[#EA4C89]/50 hover:text-[#EA4C89] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {checkingPromo ? '...' : 'Cek'}
               </button>
             </div>
             {promoStatus && (
-              <p className={`mt-1.5 text-xs font-semibold ${promoStatus.valid ? 'text-[#166534]' : 'text-[#B42318]'}`}>
+              <p className={`mt-1.5 text-xs font-semibold ${promoStatus.valid ? 'text-[#6EE7B7]' : 'text-[#F87171]'}`}>
                 {promoStatus.message}
               </p>
             )}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Standar Plan */}
-          <div className={`relative rounded-3xl glass-panel p-6 sm:p-8 flex flex-col justify-between transition-all group ${(subscription?.plan || '').toUpperCase() === 'STANDAR' ? 'border-2 border-[#EA4C89] shadow-[0_16px_40px_-16px_rgba(234,76,137,0.3)]' : 'border border-[var(--db-line)] hover:border-[#EA4C89]/40 shadow-[0_8px_24px_-16px_rgba(13,12,34,0.12)]'}`}>
-            <div className="absolute top-4 right-4 bg-[#EA4C89] text-white text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-wider shadow-md">
-              Paling Populer
-            </div>
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          {SUBSCRIPTION_PLANS.map((plan) => {
+            const isActive = activePlan === plan.id;
+            const isBuying = checkoutLoading === plan.id;
 
-            <div>
-              <p className="text-lg font-bold text-[#EA4C89]">Paket Standar</p>
-              <div className="flex items-baseline gap-1 mt-2">
-                <span className="text-3xl sm:text-4xl font-black text-[var(--ink)]">{formatRupiah(30000)}</span>
-                <span className="text-xs text-[var(--db-gray)]">/ bulan</span>
+            return (
+              <div
+                key={plan.id}
+                className={`relative flex flex-col rounded-[20px] border bg-[#12111A] p-5 transition-colors sm:p-6 ${
+                  isActive ? 'border-[#EA4C89]/60' : 'border-[#26242F] hover:border-[#3A3747]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="cf-display text-xl font-extrabold" style={{ color: plan.accent }}>{plan.name}</h3>
+                  {plan.popular && (
+                    <span className="rounded-full border border-[#EA4C89]/25 bg-[#EA4C89]/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#F9A8D4]">
+                      Paling populer
+                    </span>
+                  )}
+                  {isActive && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#6EE7B7]/25 bg-[#6EE7B7]/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#6EE7B7]">
+                      <Check className="h-2.5 w-2.5" /> Paket aktif
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-3 flex items-baseline gap-1.5">
+                  <span className="cf-display text-3xl font-extrabold text-[#F5F3EF]">{formatRupiah(plan.price)}</span>
+                  <span className="text-xs text-[#9A96A8]">/ bulan</span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#9A96A8]">{plan.description}</p>
+
+                <ul className="my-5 space-y-2.5 border-t border-[#26242F] pt-5">
+                  {plan.benefits.map((benefit) => (
+                    <li key={benefit} className="flex items-start gap-2.5 text-xs text-[#F5F3EF]">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: plan.accent }} />
+                      <span className="leading-relaxed">{benefit}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <button
+                  type="button"
+                  onClick={() => handleBuyPlan(plan.id)}
+                  disabled={isBuying}
+                  className="mt-auto flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#EA4C89] to-[#7C3AED] px-5 py-3 text-sm font-extrabold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isBuying ? 'Memproses...' : isActive ? 'Perpanjang Paket' : `Pilih Paket ${plan.name}`}
+                  {!isBuying && <ArrowRight className="h-4 w-4" />}
+                </button>
               </div>
-              <p className="text-xs text-[var(--db-gray)] mt-2">Cocok untuk kreator konten harian TikTok & Shorts.</p>
-
-              <div className="my-6 border-t border-[var(--db-line)] pt-6 space-y-3">
-                <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
-                  <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-[#EA4C89] text-white"><Check className="w-3 h-3" /></span>
-                  <span><strong>30 Kredit</strong> AI Video</span>
-                </div>
-                <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
-                  <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-[#EA4C89] text-white"><Check className="w-3 h-3" /></span>
-                  <span>Akses Semua Model AI (DeepSeek, Gemini, GPT-4o)</span>
-                </div>
-                <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
-                  <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-[#EA4C89] text-white"><Check className="w-3 h-3" /></span>
-                  <span>Export Video 1080p HD Tanpa Watermark</span>
-                </div>
-                <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
-                  <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-[#EA4C89] text-white"><Check className="w-3 h-3" /></span>
-                  <span>Auto Subtitle Bahasa Gaul & Animasi</span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              onClick={() => handleBuyPlan('STANDAR')}
-              disabled={checkoutLoading === 'STANDAR'}
-              className={`w-full font-extrabold py-3.5 rounded-2xl text-xs sm:text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 ${(subscription?.plan || '').toUpperCase() === 'STANDAR' ? 'bg-[#EA4C89] hover:bg-[#C32361] text-white shadow-[0_8px_24px_-8px_rgba(234,76,137,0.5)]' : 'bg-[#0D0C22] hover:bg-[#EA4C89] text-white'}`}
-            >
-              {checkoutLoading === 'STANDAR' ? (
-                <span>Memproses...</span>
-              ) : (
-                <>
-                  <span>Beli Paket Standar</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </div>
-
-          {/* Pro Plan */}
-          <div className={`relative rounded-3xl glass-panel p-6 sm:p-8 flex flex-col justify-between transition-all group ${(subscription?.plan || '').toUpperCase() === 'PRO' ? 'border-2 border-[#EA4C89] shadow-[0_16px_40px_-16px_rgba(234,76,137,0.3)]' : 'border border-[var(--db-line)] hover:border-[#EA4C89]/40 shadow-[0_8px_24px_-16px_rgba(13,12,34,0.12)]'}`}>
-            <div>
-              <p className="text-lg font-bold text-[#7C3AED]">Paket Pro</p>
-              <div className="flex items-baseline gap-1 mt-2">
-                <span className="text-3xl sm:text-4xl font-black text-[var(--ink)]">{formatRupiah(50000)}</span>
-                <span className="text-xs text-[var(--db-gray)]">/ bulan</span>
-              </div>
-              <p className="text-xs text-[var(--db-gray)] mt-2">Untuk kreator konten yang lebih produktif & agensi kecil.</p>
-
-              <div className="my-6 border-t border-[var(--db-line)] pt-6 space-y-3">
-                <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
-                  <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-[#EA4C89] text-white"><Check className="w-3 h-3" /></span>
-                  <span><strong>100 Kredit</strong> AI Video</span>
-                </div>
-                <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
-                  <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-[#EA4C89] text-white"><Check className="w-3 h-3" /></span>
-                  <span>Prioritas Render Antrean Cepat</span>
-                </div>
-                <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
-                  <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-[#EA4C89] text-white"><Check className="w-3 h-3" /></span>
-                  <span>Akses Semua Fitur Re-framing 9:16</span>
-                </div>
-                <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
-                  <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-[#EA4C89] text-white"><Check className="w-3 h-3" /></span>
-                  <span>Dukungan Pelanggan VIP</span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              onClick={() => handleBuyPlan('PRO')}
-              disabled={checkoutLoading === 'PRO'}
-              className={`w-full font-bold py-3.5 rounded-2xl text-xs sm:text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 ${(subscription?.plan || '').toUpperCase() === 'PRO' ? 'bg-[#EA4C89] hover:bg-[#C32361] text-white shadow-[0_8px_24px_-8px_rgba(234,76,137,0.5)]' : 'bg-[#0D0C22] hover:bg-[#EA4C89] text-white'}`}
-            >
-              {checkoutLoading === 'PRO' ? (
-                <span>Memproses...</span>
-              ) : (
-                <>
-                  <span>Beli Paket Pro</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </div>
+            );
+          })}
         </div>
-      </div>
+      </section>
 
-      {/* Instant Top-Up Credit Packs */}
-      <div className="space-y-4 pt-4 border-t border-[var(--db-line)]">
+      {/* Top-up */}
+      <section className="space-y-4 border-t border-[#26242F] pt-6">
         <div>
-          <h2 className="text-xl font-bold text-[var(--ink)] flex items-center gap-2">
-            <Zap className="w-5 h-5 text-[#F59E0B]" />
-            <span>Top-Up Kredit Instan (Tanpa Langganan)</span>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-[#F5F3EF]">
+            <Zap className="h-5 w-5 text-[#FBBF24]" />
+            Top-Up Kredit Instan
           </h2>
-          <p className="text-xs text-[var(--db-gray)]">Butuh kredit tambahan tanpa berlangganan bulanan? Isi ulang kapan saja.</p>
+          <p className="mt-1 text-xs text-[#9A96A8]">Butuh kredit tambahan tanpa langganan bulanan? Isi ulang kapan saja.</p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="glass-card p-5 rounded-2xl border border-[var(--db-line)] bg-[var(--db-panel)] flex items-center justify-between hover:border-[#EA4C89] transition-all">
-            <div>
-              <p className="text-sm font-bold text-[var(--ink)]">Top-Up 30 Kredit</p>
-              <p className="text-xs text-[var(--db-gray)] mt-0.5">Berlaku selamanya tanpa kadaluarsa</p>
-              <p className="text-lg font-black text-[#F59E0B] mt-2">{formatRupiah(29000)}</p>
-            </div>
-            <button
-              onClick={() => handleBuyPlan('TOPUP_30')}
-              disabled={checkoutLoading === 'TOPUP_30'}
-              className="bg-[#EA4C89] hover:bg-[#C32361] text-white font-bold px-4 py-2.5 rounded-full text-xs transition-all disabled:opacity-50"
-            >
-              {checkoutLoading === 'TOPUP_30' ? '...' : 'Beli Top-Up'}
-            </button>
-          </div>
-
-          <div className="glass-card p-5 rounded-2xl border border-[var(--db-line)] bg-[var(--db-panel)] flex items-center justify-between hover:border-[#EA4C89] transition-all">
-            <div>
-              <p className="text-sm font-bold text-[var(--ink)]">Top-Up 100 Kredit</p>
-              <p className="text-xs text-[var(--db-gray)] mt-0.5">Hemat 20% dibanding eceran</p>
-              <p className="text-lg font-black text-[#F59E0B] mt-2">{formatRupiah(79000)}</p>
-            </div>
-            <button
-              onClick={() => handleBuyPlan('TOPUP_100')}
-              disabled={checkoutLoading === 'TOPUP_100'}
-              className="bg-[#EA4C89] hover:bg-[#C32361] text-white font-bold px-4 py-2.5 rounded-full text-xs transition-all disabled:opacity-50"
-            >
-              {checkoutLoading === 'TOPUP_100' ? '...' : 'Beli Top-Up'}
-            </button>
-          </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {[
+            { id: 'TOPUP_30', credits: 30, price: 29000, note: 'Berlaku selamanya tanpa kadaluarsa' },
+            { id: 'TOPUP_100', credits: 100, price: 79000, note: 'Hemat 20% dibanding eceran' },
+          ].map((topup) => {
+            const isBuying = checkoutLoading === topup.id;
+            return (
+              <div key={topup.id} className="flex items-center justify-between gap-4 rounded-2xl border border-[#26242F] bg-[#14131D] p-4 transition-colors hover:border-[#FBBF24]/35 sm:p-5">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-sm font-bold text-[#F5F3EF]">
+                    <Wallet className="h-4 w-4 shrink-0 text-[#FBBF24]" />
+                    Top-Up {topup.credits} Kredit
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#9A96A8]">{topup.note}</p>
+                  <p className="cf-display mt-2 text-lg font-extrabold text-[#FBBF24]">{formatRupiah(topup.price)}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleBuyPlan(topup.id)}
+                  disabled={isBuying}
+                  className="shrink-0 rounded-full border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-4 py-2.5 text-xs font-bold text-[#FBBF24] transition-colors hover:bg-[#FBBF24]/20 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isBuying ? '...' : 'Beli'}
+                </button>
+              </div>
+            );
+          })}
         </div>
-      </div>
+      </section>
 
-      {/* Transaction History Table */}
-      <div className="space-y-4 pt-6 border-t border-[var(--db-line)]">
-        <h2 className="text-lg font-bold text-[var(--ink)]">Riwayat Transaksi</h2>
+      {/* Riwayat transaksi */}
+      <section className="space-y-4 border-t border-[#26242F] pt-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-bold text-[#F5F3EF]">Riwayat Transaksi</h2>
+          <span className="rounded-full border border-[#26242F] bg-[#14131D] px-2.5 py-1 text-[10px] font-semibold text-[#9A96A8]">
+            {transactions.length} transaksi
+          </span>
+        </div>
 
         {transactions.length === 0 ? (
-          <div className="text-center py-10 rounded-2xl glass-card border border-[var(--db-line)] text-[var(--db-gray)] text-xs">
-            Belum ada riwayat transaksi.
+          <div className="rounded-2xl border border-[#26242F] bg-[#12111A] px-6 py-10 text-center">
+            <Clock className="mx-auto h-6 w-6 text-[#6E6D7A]" />
+            <p className="mt-3 text-sm font-semibold text-[#F5F3EF]">Belum ada transaksi</p>
+            <p className="mt-1 text-xs text-[#9A96A8]">Riwayat pembelian kredit akan muncul di sini.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-[var(--db-line)] glass-card bg-[var(--db-panel)]">
-            <table className="w-full text-left text-xs text-[var(--ink)]">
-              <thead className="bg-[var(--db-cream)] text-[var(--db-gray)] uppercase text-[10px] tracking-wider border-b border-[var(--db-line)]">
-                <tr>
-                  <th className="p-4">Order ID</th>
-                  <th className="p-4">Paket</th>
-                  <th className="p-4">Jumlah</th>
-                  <th className="p-4">Kredit</th>
-                  <th className="p-4">Status</th>
-                  <th className="p-4">Tanggal</th>
-                  <th className="p-4 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--db-line)]">
-                {transactions.map((tx) => (
-                  <tr key={tx.id} className="hover:bg-[var(--db-cream)] transition-colors">
-                    <td className="p-4 font-mono font-bold text-[var(--ink)]">{tx.orderId}</td>
-                    <td className="p-4 font-semibold text-[var(--ink)]">{tx.plan}</td>
-                    <td className="p-4 font-bold text-[#EA4C89]">{formatRupiah(tx.amount)}</td>
-                    <td className="p-4">+{tx.creditsAdded} Kredit</td>
-                    <td className="p-4">{getStatusBadge(tx.status)}</td>
-                    <td className="p-4 text-[var(--db-gray)]">{new Date(tx.createdAt).toLocaleDateString('id-ID')}</td>
-                    <td className="p-4 text-right">
-                      {tx.status === 'PENDING' && (
-                        <div className="flex items-center justify-end gap-2">
-                          {tx.snapUrl && (
-                            <a
-                              href={tx.snapUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="px-2.5 py-1 bg-[#EA4C89] hover:bg-[#C32361] text-white rounded-lg text-[11px] font-bold transition-all"
-                            >
-                              Bayar Sekarang
-                            </a>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="overflow-hidden rounded-2xl border border-[#26242F] bg-[#12111A]">
+            <ul className="divide-y divide-[#26242F]">
+              {transactions.map((tx) => (
+                <li key={tx.id} className="flex flex-col gap-3 px-4 py-4 transition-colors hover:bg-white/[0.03] sm:flex-row sm:items-center sm:gap-4 sm:px-5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-bold text-[#F5F3EF]">{tx.plan}</p>
+                      {getStatusBadge(tx.status)}
+                    </div>
+                    <p className="mt-1 truncate font-mono text-[11px] text-[#9A96A8]" title={tx.orderId}>
+                      {tx.orderId}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#9A96A8]">
+                      <time suppressHydrationWarning dateTime={tx.createdAt}>{new Date(tx.createdAt).toLocaleDateString('id-ID')}</time>
+                      <span className="mx-1.5 text-[#3A3747]">·</span>
+                      <span className="font-semibold text-[#6EE7B7]">+{tx.creditsAdded} kredit</span>
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1.5">
+                    <p className="cf-display text-sm font-extrabold text-[#F5F3EF]">{formatRupiah(tx.amount)}</p>
+                    {tx.status === 'PENDING' && tx.snapUrl && (
+                      <a
+                        href={tx.snapUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-full bg-[#EA4C89] px-3 py-1.5 text-[11px] font-bold text-white transition-opacity hover:opacity-90"
+                      >
+                        Bayar Sekarang
+                      </a>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
