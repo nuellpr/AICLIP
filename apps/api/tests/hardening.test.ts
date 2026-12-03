@@ -42,3 +42,78 @@ describe('payment simulation', () => {
     await server.close();
   });
 });
+
+describe('input validation and project deletion hardening', () => {
+  it('rejects unsafe profile image schemes and invalid clip fields, and deletes owned projects', async () => {
+    const { prisma } = await import('@clipforge/database');
+    const server = buildServer({ rateLimitMax: 10000 });
+    const email = `hard-${Date.now()}@example.com`;
+    const reg = await server.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { email, password: 'password123', name: 'Hardener' },
+    });
+    expect(reg.statusCode).toBe(201);
+    const token = reg.json().token as string;
+    const userId = reg.json().user.id as string;
+
+    const badImg = await server.inject({
+      method: 'PATCH',
+      url: '/api/auth/profile',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { image: 'javascript:alert(1)' },
+    });
+    expect(badImg.statusCode).toBe(400);
+
+    const project = await prisma.project.create({
+      data: {
+        userId,
+        title: 'Delete Me',
+        sourceType: 'URL',
+        sourceUrl: 'https://www.youtube.com/watch?v=test',
+        status: 'READY',
+      },
+    });
+    const clip = await prisma.clip.create({
+      data: {
+        projectId: project.id,
+        title: 'Clip 1',
+        hook: 'Hook',
+        startTime: 0,
+        endTime: 30,
+        viralScore: 80,
+        reason: 'r',
+        caption: 'c',
+        hashtags: 'a',
+      },
+    });
+
+    const badOffset = await server.inject({
+      method: 'PUT',
+      url: `/api/clips/${clip.id}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { subtitleOffset: 'not-a-number' },
+    });
+    expect(badOffset.statusCode).toBe(400);
+
+    const badLayout = await server.inject({
+      method: 'PUT',
+      url: `/api/clips/${clip.id}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { layoutMode: 'invalid_mode' },
+    });
+    expect(badLayout.statusCode).toBe(400);
+
+    const delRes = await server.inject({
+      method: 'DELETE',
+      url: `/api/projects/${project.id}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(delRes.statusCode).toBe(200);
+    expect(await prisma.project.findUnique({ where: { id: project.id } })).toBeNull();
+
+    await prisma.subscription.deleteMany({ where: { userId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
+    await server.close();
+  });
+});

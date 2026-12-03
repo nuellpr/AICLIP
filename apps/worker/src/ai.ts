@@ -72,7 +72,9 @@ export function getVttWindow(vttContent: string, windowIndex: number, maxChars: 
 export async function generateGoldenMoments(vttContent: string, clipCount: number = 5, targetDuration: string = "30-60", searchQuery: string = "", videoFilePath?: string, aiOverride?: { provider?: string, model?: string }, userId?: string): Promise<{ clips: any[]; error?: string }> {
   // Load AI config — setiap akun memakai konfigurasi AI miliknya sendiri (ai-config_<userId>.json)
   const configFileName = userId ? `ai-config_${userId}.json` : 'ai-config.json';
-  const configPath = path.resolve(__dirname, '../../../', configFileName);
+  const userConfigPath = path.resolve(__dirname, '../../../', configFileName);
+  const globalConfigPath = path.resolve(__dirname, '../../../ai-config.json');
+  const configPath = fs.existsSync(userConfigPath) ? userConfigPath : globalConfigPath;
   let config: any = { provider: 'google-gemini' };
   
   if (fs.existsSync(configPath)) {

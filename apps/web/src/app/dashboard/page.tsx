@@ -13,6 +13,7 @@ import {
   Clapperboard,
   Coins,
   ArrowRight,
+  Trash2,
   X,
 } from 'lucide-react';
 import { getStoredUser } from '@/lib/auth';
@@ -61,6 +62,25 @@ export default function DashboardPage() {
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [firstName, setFirstName] = useState<string>('kreator');
   const [credits, setCredits] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const handleDeleteProject = async (projectId: string, title?: string) => {
+    if (!confirm(`Hapus permanen proyek "${title || 'Proyek tanpa judul'}" beserta klip dan file upload-nya?`)) return;
+    setDeletingId(projectId);
+    try {
+      const res = await apiFetch(`/api/projects/${projectId}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || 'Gagal menghapus proyek');
+        return;
+      }
+      setProjects(prev => prev.filter(p => p.id !== projectId));
+    } catch {
+      alert('Gagal menghapus proyek');
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   useEffect(() => {
     const user = getStoredUser();
@@ -276,6 +296,17 @@ export default function DashboardPage() {
                   >
                     {formatDate(project.createdAt)}
                   </time>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteProject(project.id, project.title)}
+                    disabled={deletingId === project.id || !['READY', 'FAILED', 'CANCELLED', 'DRAFT', 'QUEUED'].includes(project.status)}
+                    aria-label={`Hapus proyek ${project.title || 'tanpa judul'}`}
+                    title="Hapus proyek"
+                    className="shrink-0 rounded-lg p-2 text-[#9A96A8] transition-colors hover:bg-[#F87171]/10 hover:text-[#F87171] disabled:cursor-not-allowed disabled:opacity-30"
+                  >
+                    {deletingId === project.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                  </button>
                 </li>
               );
             })}

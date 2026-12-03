@@ -7,9 +7,10 @@ interface PreviewVideoProps {
   captionSettings: CaptionPreset;
   startTime: number;
   endTime: number;
+  clipRelative?: boolean;
 }
 
-export function PreviewVideo({ videoSrc, previewWords, captionSettings, startTime, endTime }: PreviewVideoProps) {
+export function PreviewVideo({ videoSrc, previewWords, captionSettings, startTime, endTime, clipRelative = false }: PreviewVideoProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   
@@ -27,7 +28,7 @@ export function PreviewVideo({ videoSrc, previewWords, captionSettings, startTim
       
       const currentTime = videoRef.current.currentTime;
       const offset = captionSettings.subtitleOffset || -0.20;
-      const adjustedTime = currentTime + offset;
+      const adjustedTime = (clipRelative ? currentTime : currentTime - startTime) + offset;
       
       // We only show words that are within the current "chunk".
       // To simulate chunking (since we don't have the backend chunker here), 
@@ -69,7 +70,7 @@ export function PreviewVideo({ videoSrc, previewWords, captionSettings, startTim
   // Handle loop
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || clipRelative) return;
     
     const handleTimeUpdate = () => {
       if (video.currentTime >= endTime) {
@@ -81,15 +82,15 @@ export function PreviewVideo({ videoSrc, previewWords, captionSettings, startTim
     
     video.addEventListener('timeupdate', handleTimeUpdate);
     return () => video.removeEventListener('timeupdate', handleTimeUpdate);
-  }, [startTime, endTime]);
+  }, [startTime, endTime, clipRelative]);
 
   useEffect(() => {
     if (videoRef.current) {
-      videoRef.current.currentTime = startTime;
+      videoRef.current.currentTime = clipRelative ? 0 : startTime;
       const p = videoRef.current.play();
       if (p !== undefined) p.catch(() => {});
     }
-  }, [videoSrc, startTime]);
+  }, [videoSrc, startTime, clipRelative]);
 
   if (!videoSrc) return null;
 
@@ -100,8 +101,9 @@ export function PreviewVideo({ videoSrc, previewWords, captionSettings, startTim
         src={videoSrc}
         className="w-full h-full object-cover"
         playsInline
-        muted
-        loop={false}
+        controls={clipRelative}
+        muted={!clipRelative}
+        loop={clipRelative}
       />
       
       {/* Subtitle Overlay */}

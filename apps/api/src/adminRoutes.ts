@@ -19,11 +19,11 @@ export default async function adminRoutes(server: FastifyInstance) {
       const totalProjects = await prisma.project.count();
       const totalClips = await prisma.clip.count({ where: { renderStatus: 'READY' } });
 
-      const transactions = await (prisma as any).transaction.findMany({
+      const revAgg = await (prisma as any).transaction.aggregate({
         where: { status: 'SETTLEMENT' },
-        select: { amount: true },
+        _sum: { amount: true },
       });
-      const totalRevenue = transactions.reduce((acc: number, curr: any) => acc + (curr.amount || 0), 0);
+      const totalRevenue = revAgg?._sum?.amount || 0;
 
       // Last 7 days video processing stats
       const sevenDaysAgo = new Date();
@@ -135,7 +135,7 @@ export default async function adminRoutes(server: FastifyInstance) {
           role: (u as any).role || 'USER',
           createdAt: u.createdAt,
           plan: sub?.plan || 'FREE',
-          credits: sub?.credits ?? 25,
+          credits: sub?.credits ?? 0,
           projectCount: u._count.projects,
         };
       });
@@ -199,6 +199,15 @@ export default async function adminRoutes(server: FastifyInstance) {
 
       if (!['USER', 'ADMIN'].includes(newRole)) {
         return reply.status(400).send({ error: 'Role tidak valid. Harus USER atau ADMIN.' });
+      }
+
+      if (userId === (request.user as any)?.sub && newRole !== 'ADMIN') {
+        return reply.status(400).send({ error: 'Tidak dapat menurunkan role akun Anda sendiri.' });
+      }
+
+      const existing = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+      if (!existing) {
+        return reply.status(404).send({ error: 'Pengguna tidak ditemukan' });
       }
 
       const updatedUser = await prisma.user.update({

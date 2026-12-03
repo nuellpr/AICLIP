@@ -3,11 +3,19 @@ import { prisma } from '@clipforge/database';
 import { Queue } from 'bullmq';
 import youtubedl from 'youtube-dl-exec';
 import Redis from 'ioredis';
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { parseYouTubeVttWords, createYtThrottle } from '@clipforge/shared';
 import { authenticate, sseAuthenticate, getUserId, loadOwnedClip, requireAdmin } from './guards';
 import { isAllowedSourceUrl, normalizeClipCount, normalizeTargetDuration } from './validation';
+
+const execFileAsync = promisify(execFile);
+const throttledYtdl = createYtThrottle(youtubedl, 3000);
+const ALLOWED_LAYOUTS = new Set(['fit_blur', 'crop_blur', 'split', 'gameplay', 'face', 'auto']);
 
 const redisUrl = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
@@ -82,16 +90,45 @@ export default async function routes(server: FastifyInstance) {
       }
     } catch {}
 
-    const fileKey = `${Date.now()}_${userId.slice(0, 8)}.mp4`;
+    const fileKey = `${Date.now()}_${crypto.randomBytes(6).toString('hex')}_${userId.slice(0, 8)}.mp4`;
     const dest = path.join(uploadsDir, fileKey);
 
-    await new Promise<void>((resolve, reject) => {
-      const ws = fs.createWriteStream(dest);
-      request.raw.pipe(ws);
-      ws.on('finish', resolve);
-      ws.on('error', reject);
-      request.raw.on('error', reject);
-    });
+    let receivedBytes = 0;
+    const maxAllowedForUser = Math.max(0, UPLOAD_QUOTA_BYTES - usedBytes);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const ws = fs.createWriteStream(dest);
+        let settled = false;
+        const fail = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          request.raw.unpipe(ws);
+          ws.destroy();
+          reject(err);
+        };
+        request.raw.on('data', (chunk: Buffer) => {
+          receivedBytes += chunk.length;
+          if (receivedBytes > maxAllowedForUser) {
+            const quotaErr: any = new Error('Kuota upload habis. Hapus proyek lama atau hubungi admin.');
+            quotaErr.statusCode = 413;
+            fail(quotaErr);
+          }
+        });
+        request.raw.on('aborted', () => fail(new Error('Upload dibatalkan')));
+        request.raw.on('error', fail);
+        ws.on('error', fail);
+        ws.on('finish', () => {
+          if (!settled) { settled = true; resolve(); }
+        });
+        request.raw.pipe(ws);
+      });
+    } catch (err: any) {
+      try { if (fs.existsSync(dest)) fs.unlinkSync(dest); } catch {}
+      if (err?.statusCode === 413) {
+        return reply.code(413).send({ error: err.message });
+      }
+      return reply.code(400).send({ error: err?.message || 'Gagal mengunggah file' });
+    }
 
     const size = fs.statSync(dest).size;
     return { fileKey, size };
@@ -116,11 +153,12 @@ export default async function routes(server: FastifyInstance) {
   });
 
   server.post('/projects', { preHandler: [authenticate] }, async (request, reply) => {
-    const { title, sourceUrl, sourceType, sourceFileKey, layoutMode, aspectRatio, clipCount, targetDuration, searchQuery, aiProvider, aiModel } = request.body as any;
+    const { title, sourceUrl, sourceType, sourceFileKey, layoutMode, aspectRatio, clipCount, targetDuration, language, searchQuery, aiProvider, aiModel } = request.body as any;
 
     const targetUserId = getUserId(request);
     const normalizedSourceType = sourceType === 'UPLOAD' ? 'UPLOAD' : 'URL';
     const normalizedSourceUrl = typeof sourceUrl === 'string' ? sourceUrl.trim() : '';
+    const normalizedLanguage = language === 'en' ? 'en' : 'id';
 
     if (normalizedSourceType === 'URL' && !isAllowedSourceUrl(normalizedSourceUrl)) {
       return reply.code(400).send({ error: 'URL sumber harus https dan berasal dari YouTube/TikTok/Instagram/Facebook/X.' });
@@ -165,6 +203,7 @@ export default async function routes(server: FastifyInstance) {
           sourceType: normalizedSourceType,
           sourceUrl: normalizedSourceType === 'URL' ? normalizedSourceUrl : null,
           sourceFileKey: validatedFileKey,
+          language: normalizedLanguage,
           layoutMode: layoutMode || 'crop_blur',
           aspectRatio: ['9:16', '1:1', '4:5'].includes(aspectRatio) ? aspectRatio : '9:16',
           clipCount: normalizeClipCount(clipCount),
@@ -205,6 +244,49 @@ export default async function routes(server: FastifyInstance) {
     });
 
     return { projectId: project.id };
+  });
+
+  server.delete('/projects/:id', { preHandler: [authenticate] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const userId = getUserId(request);
+    const project = await prisma.project.findUnique({
+      where: { id },
+      include: { clips: true },
+    });
+    if (!project) return reply.code(404).send({ error: 'Project not found' });
+    if (project.userId !== userId) return reply.code(403).send({ error: 'Akses ditolak' });
+
+    const activeStatuses = ['DOWNLOADING', 'EXTRACTING_AUDIO', 'TRANSCRIBING', 'ANALYZING', 'GENERATING_CLIPS'];
+    if (activeStatuses.includes(project.status)) {
+      return reply.code(409).send({ error: 'Proyek sedang diproses, tunggu selesai sebelum menghapus.' });
+    }
+
+    for (const clip of project.clips) {
+      await deleteClipAssets(clip);
+    }
+
+    if (project.sourceFileKey) {
+      const stillUsed = await prisma.project.count({
+        where: { sourceFileKey: project.sourceFileKey, id: { not: id } },
+      });
+      if (stillUsed === 0) {
+        const uploadFile = path.join(path.resolve(__dirname, '../uploads'), path.basename(project.sourceFileKey));
+        try { if (fs.existsSync(uploadFile)) fs.rmSync(uploadFile, { force: true }); } catch {}
+      }
+    }
+
+    if (fs.existsSync(workerDir)) {
+      try {
+        for (const f of fs.readdirSync(workerDir)) {
+          if (f.startsWith(`transcript_${id}_`) || f === `temp_${id}.mp4`) {
+            try { fs.rmSync(path.join(workerDir, f), { force: true }); } catch {}
+          }
+        }
+      } catch {}
+    }
+
+    await prisma.project.delete({ where: { id } });
+    return { success: true };
   });
 
   server.get('/projects/:id/progress', { preHandler: [authenticate] }, async (request, reply) => {
@@ -256,7 +338,7 @@ export default async function routes(server: FastifyInstance) {
         });
         if (project) {
           reply.raw.write(`data: ${JSON.stringify(project)}\n\n`);
-          if (project.status === 'READY' || project.status === 'FAILED') {
+          if (project.status === 'READY' || project.status === 'FAILED' || project.status === 'CANCELLED') {
             // Keep SSE alive if any clips are still rendering
             const hasActiveClips = project.clips?.some(
               (c: any) => c.renderStatus === 'QUEUED' || c.renderStatus === 'RENDERING'
@@ -283,27 +365,61 @@ export default async function routes(server: FastifyInstance) {
     const owned = await loadOwnedClip(id, userId);
     if (!owned) return reply.code(404).send({ error: 'Clip not found' });
 
+    if (title !== undefined && (typeof title !== 'string' || title.length > 200)) {
+      return reply.code(400).send({ error: 'title tidak valid' });
+    }
+    if (hook !== undefined && (typeof hook !== 'string' || hook.length > 1000)) {
+      return reply.code(400).send({ error: 'hook tidak valid' });
+    }
+    if (caption !== undefined && (typeof caption !== 'string' || caption.length > 20000)) {
+      return reply.code(400).send({ error: 'caption tidak valid' });
+    }
+    if (layoutMode !== undefined && layoutMode !== null && !ALLOWED_LAYOUTS.has(String(layoutMode))) {
+      return reply.code(400).send({ error: 'layoutMode tidak valid' });
+    }
+
     const s = parseFloat(startTime), e = parseFloat(endTime);
     if (startTime !== undefined && (isNaN(s) || s < 0)) return reply.code(400).send({error:'startTime tidak valid'});
     if (endTime !== undefined && (isNaN(e) || e < 0)) return reply.code(400).send({error:'endTime tidak valid'});
-    if (!isNaN(s) && !isNaN(e) && e <= s) return reply.code(400).send({error:'endTime harus > startTime'});
-    if (!isNaN(s) && !isNaN(e) && e - s > 600) return reply.code(400).send({error:'Durasi clip maksimal 10 menit'});
+    const effectiveStart = startTime !== undefined ? s : owned.startTime;
+    const effectiveEnd = endTime !== undefined ? e : owned.endTime;
+    if (effectiveEnd <= effectiveStart) return reply.code(400).send({error:'endTime harus > startTime'});
+    if (effectiveEnd - effectiveStart > 600) return reply.code(400).send({error:'Durasi clip maksimal 10 menit'});
+
+    let parsedOffset: number | undefined;
+    if (subtitleOffset !== undefined && subtitleOffset !== null) {
+      const off = Number(subtitleOffset);
+      if (!Number.isFinite(off) || off < -5 || off > 5) {
+        return reply.code(400).send({ error: 'subtitleOffset tidak valid (-5 s/d 5 detik)' });
+      }
+      parsedOffset = off;
+    }
+
+    const trimmed =
+      (startTime !== undefined && Math.abs(s - owned.startTime) > 0.01) ||
+      (endTime !== undefined && Math.abs(e - owned.endTime) > 0.01);
 
     const clip = await prisma.clip.update({
       where: { id },
       data: {
-        title,
+        title: title !== undefined ? title.trim() : undefined,
         hook,
         startTime: startTime !== undefined ? s : undefined,
         endTime: endTime !== undefined ? e : undefined,
         caption,
         subtitleStyle,
-        subtitleOffset: subtitleOffset !== undefined ? parseFloat(subtitleOffset) : undefined,
+        subtitleOffset: parsedOffset,
         captionPresetId,
         captionSettings: captionSettings ? JSON.stringify(captionSettings) : undefined,
         layoutMode
       }
     });
+
+    // Jika rentang waktu klip digeser, hapus cache Whisper lama agar render berikutnya transkrip ulang segmen baru.
+    if (trimmed) {
+      const whisperFile = path.join(rendersDir, `whisper_${id}.json`);
+      try { if (fs.existsSync(whisperFile)) fs.unlinkSync(whisperFile); } catch {}
+    }
 
     return clip;
   });
@@ -313,10 +429,6 @@ export default async function routes(server: FastifyInstance) {
     const userId = getUserId(request);
     const clip = await loadOwnedClip(id, userId);
     if (!clip) return reply.code(404).send({ error: 'Clip not found' });
-
-    const fs = require('fs');
-    const path = require('path');
-    const { parseYouTubeVttWords, createYtThrottle } = require('@clipforge/shared');
 
     // 1. Check if custom edited/whisper JSON file exists first
     const whisperFile = path.join(rendersDir, `whisper_${id}.json`);
@@ -329,7 +441,7 @@ export default async function routes(server: FastifyInstance) {
       } catch (e) {}
     }
 
-    // 2. Fallback to VTT file
+    // 2. Fallback to VTT file (dinormalisasi ke relatif klip 0..durasi agar konsisten dengan whisper JSON)
     if (!fs.existsSync(workerDir)) return [];
 
     const files = fs.readdirSync(workerDir);
@@ -340,7 +452,14 @@ export default async function routes(server: FastifyInstance) {
 
     const vttContent = fs.readFileSync(path.join(workerDir, subFile), 'utf-8');
     const allWords = parseYouTubeVttWords(vttContent);
-    const clipWords = allWords.filter((w: any) => w.end >= clip.startTime - 0.5 && w.start <= clip.endTime + 0.5);
+    const clipDuration = Math.max(0.1, clip.endTime - clip.startTime);
+    const clipWords = allWords
+      .filter((w: any) => w.end >= clip.startTime - 0.5 && w.start <= clip.endTime + 0.5)
+      .map((w: any) => {
+        const relStart = Math.max(0, Number((w.start - clip.startTime).toFixed(3)));
+        const relEnd = Math.min(clipDuration, Math.max(relStart + 0.05, Number((w.end - clip.startTime).toFixed(3))));
+        return { text: w.text, start: relStart, end: relEnd };
+      });
 
     return clipWords;
   });
@@ -386,7 +505,7 @@ export default async function routes(server: FastifyInstance) {
 
     const clip = await prisma.clip.update({
       where: { id },
-      data: { renderStatus: 'QUEUED' }
+      data: { renderStatus: 'QUEUED', lockedAt: null }
     });
 
     await renderQueue.add('renderClip', { clipId: clip.id }, {
@@ -584,19 +703,21 @@ export default async function routes(server: FastifyInstance) {
     const clip = await loadOwnedClip(id, userId);
     if (!clip) return reply.code(404).send({ error: 'Clip not found' });
 
+    const now = Date.now();
+    if (retranscribeCooldown.size > 500) {
+      for (const [k, ts] of retranscribeCooldown) {
+        if (now - ts >= 60_000) retranscribeCooldown.delete(k);
+      }
+    }
     const lastRun = retranscribeCooldown.get(userId) || 0;
-    if (Date.now() - lastRun < 60_000) {
+    if (now - lastRun < 60_000) {
       return reply.code(429).send({ error: 'Tunggu 60 detik sebelum transkripsi ulang lagi.' });
     }
-    retranscribeCooldown.set(userId, Date.now());
+    retranscribeCooldown.set(userId, now);
 
+    const audioPath = path.join(__dirname, `../temp_whisper_${id}.wav`);
+    const tempDlPath = path.join(__dirname, `../temp_dl_whisper_${id}.mp4`);
     try {
-      const path = require('path');
-      const fs = require('fs');
-      const util = require('util');
-      const { exec } = require('child_process');
-      const execAsync = util.promisify(exec);
-
       // Normalize timestamps (ms -> seconds if needed)
       let startSec = clip.startTime;
       let endSec = clip.endTime;
@@ -606,102 +727,97 @@ export default async function routes(server: FastifyInstance) {
         endSec = endSec / 1000;
       }
 
-      // Find the rendered file to extract audio from
-      // Format baru `<clipId>-<title>.mp4` (worker), fallback `<title>.mp4` (render lama)
-      const safeTitle = clip.title.replace(/[^a-zA-Z0-9 ]/g, "").trim() || clip.id;
-      const newRenderedPath = path.join(rendersDir, `${clip.id}-${safeTitle}.mp4`);
-      const renderedPath = fs.existsSync(newRenderedPath)
-        ? newRenderedPath
-        : path.join(rendersDir, `${safeTitle}.mp4`);
-      const audioPath = path.join(__dirname, `../temp_whisper_${id}.wav`);
-      const whisperOutDir = path.join(__dirname, '../temp_whisper_out');
-
-      if (!fs.existsSync(whisperOutDir)) {
-        fs.mkdirSync(whisperOutDir, { recursive: true });
-      }
-
-      // Extract audio from rendered video, temp worker file, or download segment on the fly
-      let sourceFile = renderedPath;
-      let tempDlPath = path.join(__dirname, `../temp_dl_whisper_${id}.mp4`);
-
-      if (!fs.existsSync(renderedPath) || fs.statSync(renderedPath).size < 1000) {
-        const tempFiles = fs.readdirSync(workerDir).filter((f: string) => f.startsWith(`temp_${id}`));
-        if (tempFiles.length > 0) {
-          sourceFile = path.join(workerDir, tempFiles[0]);
-        } else if (clip.project.sourceUrl) {
-          // Download audio segment directly from YouTube if clip is not rendered yet
-          const { createYtThrottle } = require('@clipforge/shared');
-          const youtubedl = createYtThrottle(require('youtube-dl-exec'), 3000);
-          const ffmpegStatic = require('ffmpeg-static');
-          const getFfmpegPath = () => {
-            if (ffmpegStatic && fs.existsSync(ffmpegStatic)) {
-              return ffmpegStatic;
-            }
-            return 'ffmpeg';
-          };
-          const cookiesPath = path.join(workerDir, 'cookies.txt');
-          const options: any = {
-            downloadSections: `*${startSec}-${endSec}`,
-            output: tempDlPath,
-            format: 'bestaudio/best',
-            ffmpegLocation: getFfmpegPath(),
-            jsRuntimes: 'node',
-            noCheckCertificates: true,
-            extractorRetries: 3
-          };
-          if (fs.existsSync(cookiesPath)) {
-            options.cookies = cookiesPath;
-          }
-          await youtubedl(clip.project.sourceUrl, options);
-          sourceFile = tempDlPath;
-        } else {
-          return reply.code(400).send({ error: 'Tidak ada URL video YouTube untuk mengunduh audio transkripsi.' });
-        }
-      }
-
-      // Extract audio using ffmpeg-static
       const ffmpegStatic = require('ffmpeg-static');
-      const ffmpegBin = (ffmpegStatic && fs.existsSync(ffmpegStatic)) ? ffmpegStatic : 'ffmpeg';
+      const ffmpegBin = process.env.FFMPEG_PATH && fs.existsSync(process.env.FFMPEG_PATH)
+        ? process.env.FFMPEG_PATH
+        : fs.existsSync('/usr/bin/ffmpeg')
+          ? '/usr/bin/ffmpeg'
+          : (ffmpegStatic && fs.existsSync(ffmpegStatic))
+            ? ffmpegStatic
+            : 'ffmpeg';
+
+      // Selalu pakai segmen sumber asli (bukan renderedPath yang sudah ditempeli Hook Intro TTS).
+      let sourceFile = '';
+      let sliceArgs: string[] = [];
+      const tempFiles = fs.existsSync(workerDir)
+        ? fs.readdirSync(workerDir).filter((f: string) => f.startsWith(`temp_${id}`) && f.endsWith('.mp4'))
+        : [];
+      const uploadPath = clip.project.sourceType === 'UPLOAD' && clip.project.sourceFileKey
+        ? path.join(path.resolve(__dirname, '../uploads'), path.basename(clip.project.sourceFileKey))
+        : '';
+
+      if (tempFiles.length > 0) {
+        sourceFile = path.join(workerDir, tempFiles[0]);
+      } else if (uploadPath && fs.existsSync(uploadPath)) {
+        sourceFile = uploadPath;
+        sliceArgs = ['-ss', String(startSec), '-t', String(Math.max(1, endSec - startSec))];
+      } else if (clip.project.sourceUrl) {
+        const cookiesPath = path.join(workerDir, 'cookies.txt');
+        const options: any = {
+          downloadSections: `*${startSec}-${endSec}`,
+          output: tempDlPath,
+          format: 'bestaudio/best',
+          ffmpegLocation: ffmpegBin,
+          forceIpv4: true,
+          jsRuntimes: 'bun,node',
+          extractorArgs: 'youtube:player_client=web_embedded,android',
+          impersonate: 'chrome',
+          remoteComponents: 'ejs:github',
+          noCheckCertificates: true,
+          extractorRetries: 3,
+          noWarnings: true,
+        };
+        if (fs.existsSync(cookiesPath)) {
+          options.cookies = cookiesPath;
+        }
+        await throttledYtdl(clip.project.sourceUrl, options);
+        sourceFile = tempDlPath;
+      } else {
+        return reply.code(400).send({ error: 'Sumber video tidak ditemukan untuk transkripsi ulang.' });
+      }
 
       try {
-        await execAsync(`"${ffmpegBin}" -y -i "${sourceFile}" -vn -acodec pcm_s16le -ar 16000 -ac 1 "${audioPath}"`, { timeout: 60000 });
+        await execFileAsync(
+          ffmpegBin,
+          ['-y', ...sliceArgs, '-i', sourceFile, '-vn', '-acodec', 'pcm_s16le', '-ar', '16000', '-ac', '1', audioPath],
+          { timeout: 60000, windowsHide: true }
+        );
       } catch (e: any) {
-        if (fs.existsSync(tempDlPath)) fs.unlinkSync(tempDlPath);
         return reply.code(500).send({ error: 'Gagal mengekstrak audio: ' + e.message });
+      } finally {
+        if (fs.existsSync(tempDlPath)) fs.unlinkSync(tempDlPath);
       }
 
-      // Cleanup temp download if created
-      if (fs.existsSync(tempDlPath)) fs.unlinkSync(tempDlPath);
-
-      // Run Whisper via dedicated python script
       const scriptPath = path.join(__dirname, 'whisper_transcribe.py');
+      const pythonBin = process.env.PYTHON_PATH && fs.existsSync(process.env.PYTHON_PATH)
+        ? process.env.PYTHON_PATH
+        : 'python';
+      const lang = clip.project.language || 'id';
       let whisperResult = '';
       try {
         const env = { ...process.env };
-        if (ffmpegStatic && fs.existsSync(ffmpegStatic)) {
-          env.PATH = `${path.dirname(ffmpegStatic)}${path.delimiter}${env.PATH}`;
+        if (ffmpegBin !== 'ffmpeg') {
+          env.PATH = `${path.dirname(ffmpegBin)}${path.delimiter}${env.PATH}`;
         }
 
-        const { stdout } = await execAsync(
-          `python "${scriptPath}" "${audioPath}"`,
-          { timeout: 300000, encoding: 'utf-8', maxBuffer: 1024 * 1024 * 10, env }
+        const { stdout } = await execFileAsync(
+          pythonBin,
+          [scriptPath, audioPath, lang],
+          { timeout: 300000, encoding: 'utf-8', maxBuffer: 1024 * 1024 * 10, env, windowsHide: true }
         );
         whisperResult = stdout;
       } catch (e: any) {
-        if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
-        
         let details = e.message;
         if (e.stdout) details += `\nSTDOUT: ${e.stdout}`;
         if (e.stderr) details += `\nSTDERR: ${e.stderr}`;
         console.error('Whisper exec error:', details);
 
-        return reply.code(500).send({ 
+        return reply.code(500).send({
           error: 'Transkripsi Whisper gagal: ' + details
         });
+      } finally {
+        if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
       }
-
-      // Cleanup audio
-      if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
 
       // Parse result
       let parsed: any = {};

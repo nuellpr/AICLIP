@@ -76,27 +76,32 @@ function ensureWhisperDaemon(): ChildProcess {
   return whisperProc!;
 }
 
-async function transcribeWithDaemon(audioPath: string, timeoutMs = 300000): Promise<any> {
-  const proc = ensureWhisperDaemon();
-  // wait for READY max 90s on first load
-  for (let i = 0; i < 90 && !whisperReady; i++) await new Promise(r => setTimeout(r, 1000));
-  if (!whisperReady) throw new Error('Whisper daemon not ready');
-  return new Promise((resolve, reject) => {
-    const waiter = {
-      resolve: (v: any) => { clearTimeout(timer); resolve(v); },
-      reject: (e: any) => { clearTimeout(timer); reject(e); },
-    };
-    const timer = setTimeout(() => {
-      // Lepas waiter dari queue supaya tidak mengonsumsi respons request lain,
-      // lalu matikan daemon (state-nya stale; respawn di pemanggilan berikutnya).
-      const i = whisperQueue.indexOf(waiter);
-      if (i !== -1) whisperQueue.splice(i, 1);
-      try { proc.kill(); } catch {}
-      reject(new Error('Whisper daemon timeout'));
-    }, timeoutMs);
-    whisperQueue.push(waiter);
-    proc.stdin!.write(audioPath.replace(/\\/g, '/') + '\n');
+let whisperSerial: Promise<void> = Promise.resolve();
+
+async function transcribeWithDaemon(audioPath: string, timeoutMs = 300000, language = 'id'): Promise<any> {
+  // Serialize caller sehingga timer timeout baru dihitung saat giliran request benar-benar berjalan,
+  // mencegah caller kedua membunuh proses Whisper yang sedang mentranskrip upload panjang.
+  const run = whisperSerial.then(async () => {
+    const proc = ensureWhisperDaemon();
+    for (let i = 0; i < 90 && !whisperReady; i++) await new Promise(r => setTimeout(r, 1000));
+    if (!whisperReady) throw new Error('Whisper daemon not ready');
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        resolve: (v: any) => { clearTimeout(timer); resolve(v); },
+        reject: (e: any) => { clearTimeout(timer); reject(e); },
+      };
+      const timer = setTimeout(() => {
+        const i = whisperQueue.indexOf(waiter);
+        if (i !== -1) whisperQueue.splice(i, 1);
+        try { proc.kill(); } catch {}
+        reject(new Error('Whisper daemon timeout'));
+      }, timeoutMs);
+      whisperQueue.push(waiter);
+      proc.stdin!.write(`${audioPath.replace(/\\/g, '/')}\t${language}\n`);
+    });
   });
+  whisperSerial = run.then(() => undefined, () => undefined);
+  return run;
 }
 
 ffmpeg.setFfmpegPath(getFfmpegPath());
@@ -192,6 +197,7 @@ async function processProject(projectId: string) {
     }
 
     let vttContent = '';
+    const projLang = projectData.language === 'en' ? 'en' : 'id';
 
     if (isUpload) {
       // UPLOAD: transkripsi lokal via Whisper daemon (tanpa yt-dlp)
@@ -202,7 +208,7 @@ async function processProject(projectId: string) {
         // Durasi audio bisa puluhan menit; 5 menit default terlalu pendek di 1 vCPU.
         // ~1.3x realtime untuk model base int8, beri margin 3x, cap 45 menit.
         const whisperTimeout = Math.min(45 * 60 * 1000, Math.max(300000, (sourceDuration || 0) * 3000));
-        const parsed = await transcribeWithDaemon(audioTmpPath, whisperTimeout);
+        const parsed = await transcribeWithDaemon(audioTmpPath, whisperTimeout, projLang);
         const words = (parsed && parsed.words) || [];
         if (words.length > 0) {
           const fmt = (s: number) => {
@@ -225,7 +231,7 @@ async function processProject(projectId: string) {
       const cookiesPath = path.join(__dirname, '../cookies.txt');
       const options: any = {
         writeAutoSubs: true,
-        subLangs: 'id',
+        subLangs: projLang,
         skipDownload: true,
         subFormat: 'vtt',
         output: path.join(__dirname, `../transcript_${projectId}_%(id)s.%(ext)s`),
@@ -472,6 +478,9 @@ async function startConsumers() {
                 remoteComponents: 'ejs:github',
                 noWarnings: true
               };
+              if (fs.existsSync(cookiesPath)) {
+                options.cookies = cookiesPath;
+              }
 
               // ponytail: 120s timeout avoids BullMQ stalled-job duplicate (default lock 30s -> 5min now, but still guard)
               await Promise.race([
@@ -502,12 +511,14 @@ async function startConsumers() {
           const allWords = vttContent ? parseYouTubeVttWords(vttContent) : [];
           const clipWords = allWords.filter(w => w.end >= clipStartSec - 0.5 && w.start <= clipEndSec + 0.5);
 
-          // Probe actual segment start via ffprobe (Windows-safe: tanpa pipe head)
+          // Probe actual segment start + video dimensions via ffprobe (Windows-safe: tanpa pipe head)
           let segmentDrift = 0;
+          let srcVideoW = 1920;
+          let srcVideoH = 1080;
           try {
             const ffprobePath = getFfmpegPath().replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
             const { stdout: probeJson } = await execAsync(
-              `"${ffprobePath}" -v quiet -print_format json -show_format "${tempPath}"`,
+              `"${ffprobePath}" -v quiet -print_format json -show_format -show_streams "${tempPath}"`,
               { timeout: 10000, encoding: 'utf-8' }
             );
             const probeData = JSON.parse(probeJson);
@@ -515,6 +526,13 @@ async function startConsumers() {
             if (actualStart > 0.05) {
               segmentDrift = actualStart;
               console.log(`Detected segment start drift: ${segmentDrift.toFixed(3)}s`);
+            }
+            const vStream = Array.isArray(probeData?.streams)
+              ? probeData.streams.find((s: any) => s.codec_type === 'video' && s.width && s.height)
+              : null;
+            if (vStream) {
+              srcVideoW = Number(vStream.width) || 1920;
+              srcVideoH = Number(vStream.height) || 1080;
             }
           } catch (e) {
             // ffprobe tidak tersedia, abaikan
@@ -546,8 +564,9 @@ async function startConsumers() {
               const indonesianPrompt = "Transkripsi bahasa Indonesia resmi dan akurat dengan ejaan baku. Kata-kata: uangnya, uang, sudah, tidak, bagaimana, seperti, kalau, memakai, hanya, dapat.";
 
               // Local Whisper via persistent daemon (best accuracy, fastest)
+              const clipLang = (clip.project as any).language === 'en' ? 'en' : 'id';
               try {
-                const parsed = await transcribeWithDaemon(audioTmpPath);
+                const parsed = await transcribeWithDaemon(audioTmpPath, 300000, clipLang);
                 if (parsed.words && parsed.words.length > 0) {
                   // Normalize common phonetic misspellings & ASR hallucinations
                   const wordReplacements: Record<string, string> = {
@@ -688,11 +707,10 @@ async function startConsumers() {
           const splitHalf = Math.round(H / 2);
           const gameH = Math.round(H * 0.625);
           const faceH = H - gameH;
-          // Face layout: crop rasio W:H dari sumber (bukan hardcode 9:16)
+          // Face layout: hitung crop_w berdasarkan tinggi video sumber aktual (bukan asumsi 1080p)
           const faceRatio = (W / H).toFixed(4);
-          const faceCropSrc = Math.round(1080 * W / H); // crop_w sumber (asumsi 1080p) utk tracker
+          const faceCropSrc = Math.min(srcVideoW, Math.round(srcVideoH * W / H));
 
-          if (clip.caption) styleObj.caption = clip.caption;
           await generateAssFromVtt(vttContent, clipStartSec, clipEndSec, assPath, styleObj, W, H);
           
           const relativeAssPath = path.relative(process.cwd(), assPath).replace(/\\/g, '/');

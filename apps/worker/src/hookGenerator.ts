@@ -1,10 +1,10 @@
 import fs from 'fs';
 import path from 'path';
-import { exec, execFile } from 'child_process';
+import crypto from 'crypto';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { getFfmpegPath, getPythonPath, getFontPath } from './paths';
 
-const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
 
 export interface HookOptions {
@@ -108,11 +108,13 @@ async function generateTTS(text: string, outputAudioPath: string, voice: string 
  */
 async function extractFrame(videoPath: string, outPath: string): Promise<boolean> {
   const seeks = ['0.5', '0'];
+  const ffmpeg = getFfmpegPath();
   for (const ss of seeks) {
     try {
-      await execAsync(
-        `"${getFfmpegPath()}" -y -ss ${ss} -i "${videoPath.replace(/\\/g, '/')}" -frames:v 1 -q:v 3 "${outPath.replace(/\\/g, '/')}"`,
-        { timeout: 15000, encoding: 'utf-8' }
+      await execFileAsync(
+        ffmpeg,
+        ['-y', '-ss', ss, '-i', videoPath, '-frames:v', '1', '-q:v', '3', outPath],
+        { timeout: 15000, encoding: 'utf-8', windowsHide: true }
       );
       if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1000) return true;
     } catch (e) {}
@@ -149,9 +151,12 @@ export async function generateHookIntro(options: HookOptions): Promise<string | 
   const safeBg2 = safeColor(bgColor2);
 
   const hookDir = path.dirname(outputPath);
-  const ttsAudioPath = path.join(hookDir, `hook_tts_${Date.now()}.mp3`);
-  const hookVideoPath = path.join(hookDir, `hook_video_${Date.now()}.mp4`);
-  
+  const stamp = `${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const ttsAudioPath = path.join(hookDir, `hook_tts_${stamp}.mp3`);
+  const hookVideoPath = path.join(hookDir, `hook_video_${stamp}.mp4`);
+  const framePath = path.join(hookDir, `hook_frame_${stamp}.jpg`);
+  const textFiles: string[] = [];
+
   try {
     // 1. Generate TTS audio
     const hasTTS = await generateTTS(hookText, ttsAudioPath, voice);
@@ -160,9 +165,11 @@ export async function generateHookIntro(options: HookOptions): Promise<string | 
     let videoDuration = safeDuration;
     if (hasTTS) {
       try {
-        const { stdout } = await execAsync(
-          `"${getFfmpegPath().replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1')}" -v quiet -print_format json -show_format "${ttsAudioPath}"`,
-          { timeout: 10000, encoding: 'utf-8' }
+        const ffprobe = getFfmpegPath().replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
+        const { stdout } = await execFileAsync(
+          ffprobe,
+          ['-v', 'quiet', '-print_format', 'json', '-show_format', ttsAudioPath],
+          { timeout: 10000, encoding: 'utf-8', windowsHide: true }
         );
         const probeData = JSON.parse(stdout);
         const ttsDuration = parseFloat(probeData?.format?.duration || '0');
@@ -172,49 +179,39 @@ export async function generateHookIntro(options: HookOptions): Promise<string | 
       } catch (e) {}
     }
     
-    // 3. Create gradient background video with animated text
-    // Wrap text for display (max ~20 chars per line for 9:16)
-    const words = hookText.split(' ');
-    let lines: string[] = [];
+    // 3. Wrap text for display (max ~25 chars per line for 9:16)
+    const words = hookText.replace(/[\r\n]+/g, ' ').split(' ').filter(Boolean);
+    const lines: string[] = [];
     let currentLine = '';
     for (const word of words) {
       if ((currentLine + ' ' + word).trim().length > 25) {
-        lines.push(currentLine.trim());
+        if (currentLine.trim()) lines.push(currentLine.trim());
         currentLine = word;
       } else {
         currentLine = (currentLine + ' ' + word).trim();
       }
     }
     if (currentLine.trim()) lines.push(currentLine.trim());
-    
-    // Escape urutan benar: backslash → slash dulu, lalu escape `:` (urutan
-    // lama terbalik sehingga `\:` jadi `/:`). Quote & `"` diganti curly quote
-    // agar tidak memutus quoting shell/filter; `%` dihapus (drawtext %{...}
-    // expansion).
-    const escapedLines = lines.map(l => l
-      .replace(/\\/g, '/')
-      .replace(/['"]/g, '\u2019')
-      .replace(/%/g, '')
-      .replace(/:/g, '\\:'));
+    if (lines.length === 0) return null;
 
-    // Build drawtext filters for each line with fade-in animation
+    // SECURITY: Tulis tiap baris ke textfile + pakai execFile (tanpa shell), sehingga
+    // karakter berbahaya ($(...), `...`, ;, [, ], ,) tidak bisa dieksekusi atau merusak filter_complex.
+    const escapedFont = getFontPath().replace(/\\/g, '/').replace(/:/g, '\\:');
     const lineHeight = safeFontSize + 15;
     const totalTextHeight = lines.length * lineHeight;
     const startY = (safeH - totalTextHeight) / 2;
 
-    let drawtextFilters = escapedLines.map((line, idx) => {
+    const drawtextFilters = lines.map((line, idx) => {
+      const textFile = path.join(hookDir, `hook_line_${stamp}_${idx}.txt`);
+      fs.writeFileSync(textFile, line, 'utf-8');
+      textFiles.push(textFile);
+      const escapedTextFile = textFile.replace(/\\/g, '/').replace(/:/g, '\\:');
       const y = Math.round(startY + idx * lineHeight);
-      const fadeDelay = 0.3 * idx; // Stagger each line
-      const escapedFont = getFontPath().replace(/:/g, '\\:');
-      return `drawtext=text='${line}':fontfile=${escapedFont}:fontsize=${safeFontSize}:fontcolor=${safeTextColor}:x=(w-text_w)/2:y=${y}:alpha='if(lt(t,${fadeDelay}),0,if(lt(t,${fadeDelay + 0.4}),(t-${fadeDelay})/0.4,1))'`;
+      const fadeDelay = 0.3 * idx;
+      return `drawtext=textfile='${escapedTextFile}':reload=0:expansion=none:fontfile='${escapedFont}':fontsize=${safeFontSize}:fontcolor=${safeTextColor}:x=(w-text_w)/2:y=${y}:alpha='if(lt(t,${fadeDelay}),0,if(lt(t,${fadeDelay + 0.4}),(t-${fadeDelay})/0.4,1))'`;
     }).join(',');
 
-    // Create gradient background + text overlay
-    const bgFilter = `color=c=${safeBg1}:s=${safeW}x${safeH}:d=${videoDuration},format=yuv420p`;
-    const gradientOverlay = `gradients=s=${safeW}x${safeH}:c0=${safeBg1}:c1=${safeBg2}:type=linear:duration=${videoDuration}`;
-
     // Background: frame dari klip utama (digelapkan) kalau ada, fallback warna gelap solid
-    const framePath = path.join(hookDir, `hook_frame_${Date.now()}.jpg`);
     const useBgImage = backgroundClipPath && fs.existsSync(backgroundClipPath)
       ? await extractFrame(backgroundClipPath, framePath)
       : false;
@@ -222,21 +219,28 @@ export async function generateHookIntro(options: HookOptions): Promise<string | 
     const bgPre = useBgImage
       ? `scale=${safeW}:${safeH}:force_original_aspect_ratio=increase,crop=${safeW}:${safeH},eq=brightness=-0.12:saturation=1.05,fps=30,`
       : '';
-    const bgInput = useBgImage
-      ? `-loop 1 -t ${videoDuration} -i "${framePath.replace(/\\/g, '/')}"`
-      : `-f lavfi -i "color=c=0x1a1a2e:s=${safeW}x${safeH}:d=${videoDuration}"`;
+    const bgArgs = useBgImage
+      ? ['-loop', '1', '-t', String(videoDuration), '-i', framePath]
+      : ['-f', 'lavfi', '-i', `color=c=0x1a1a2e:s=${safeW}x${safeH}:d=${videoDuration}`];
 
-    // Simpler approach: solid color background with drawtext
-    let ffmpegCmd: string;
-    if (hasTTS) {
-      ffmpegCmd = `"${getFfmpegPath()}" -y ${bgInput} -i "${ttsAudioPath}" -filter_complex "[0:v]${bgPre}${drawtextFilters}[v]" -map "[v]" -map 1:a -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -shortest "${hookVideoPath}"`;
-    } else {
-      // No TTS, silent video with text
-      ffmpegCmd = `"${getFfmpegPath()}" -y ${bgInput} -f lavfi -i "anullsrc=r=44100:cl=stereo" -filter_complex "[0:v]${bgPre}${drawtextFilters}[v]" -map "[v]" -map 1:a -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -t ${videoDuration} "${hookVideoPath}"`;
-    }
-    
+    const ffmpegArgs: string[] = [
+      '-y',
+      ...bgArgs,
+      ...(hasTTS ? ['-i', ttsAudioPath] : ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo']),
+      '-filter_complex', `[0:v]${bgPre}${drawtextFilters}[v]`,
+      '-map', '[v]',
+      '-map', '1:a',
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-crf', '23',
+      '-c:a', 'aac',
+      '-b:a', '128k',
+      ...(hasTTS ? ['-shortest'] : ['-t', String(videoDuration)]),
+      hookVideoPath,
+    ];
+
     console.log('Generating hook intro video...');
-    await execAsync(ffmpegCmd, { timeout: 60000, encoding: 'utf-8' });
+    await execFileAsync(getFfmpegPath(), ffmpegArgs, { timeout: 60000, encoding: 'utf-8', windowsHide: true });
     
     if (!fs.existsSync(hookVideoPath)) {
       console.error('Hook video generation failed - file not created');
@@ -250,16 +254,15 @@ export async function generateHookIntro(options: HookOptions): Promise<string | 
     console.error('Hook generation failed:', err.message);
     return null;
   } finally {
-    // Cleanup TTS audio + background frame
     if (fs.existsSync(ttsAudioPath)) {
       try { fs.unlinkSync(ttsAudioPath); } catch(e) {}
     }
-    try {
-      const staleFrames = fs.readdirSync(hookDir).filter(f => f.startsWith('hook_frame_'));
-      for (const f of staleFrames) {
-        try { fs.unlinkSync(path.join(hookDir, f)); } catch(e) {}
-      }
-    } catch(e) {}
+    if (fs.existsSync(framePath)) {
+      try { fs.unlinkSync(framePath); } catch(e) {}
+    }
+    for (const tf of textFiles) {
+      try { if (fs.existsSync(tf)) fs.unlinkSync(tf); } catch(e) {}
+    }
   }
 }
 
@@ -269,9 +272,10 @@ export async function generateHookIntro(options: HookOptions): Promise<string | 
 async function hasAudioStream(filePath: string): Promise<boolean> {
   try {
     const ffprobeBin = getFfmpegPath().replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
-    const { stdout } = await execAsync(
-      `"${ffprobeBin}" -v error -show_entries stream=codec_type -of default=noprint_wrappers=1 "${filePath.replace(/\\/g, '/')}"`,
-      { timeout: 10000, encoding: 'utf-8' }
+    const { stdout } = await execFileAsync(
+      ffprobeBin,
+      ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'default=noprint_wrappers=1', filePath],
+      { timeout: 10000, encoding: 'utf-8', windowsHide: true }
     );
     return stdout.includes('codec_type=audio');
   } catch (e) {
@@ -290,26 +294,22 @@ export async function concatHookAndClip(
   height: number = 1920
 ): Promise<boolean> {
   try {
-    const cleanHook = hookVideoPath.replace(/\\/g, '/');
-    const cleanMain = mainClipPath.replace(/\\/g, '/');
     const W = Math.round(Number(width) || 1080);
     const H = Math.round(Number(height) || 1920);
 
     const mainHasAudio = await hasAudioStream(mainClipPath);
-    let ffmpegCmd: string;
+    let ffmpegArgs: string[];
 
     if (mainHasAudio) {
-      // Both videos have audio streams
       const filterComplex = `[0:v]scale=${W}:${H},setsar=1,format=yuv420p[v0];[0:a]aformat=sample_rates=44100:channel_layouts=stereo[a0];[1:v]scale=${W}:${H},setsar=1,format=yuv420p[v1];[1:a]aformat=sample_rates=44100:channel_layouts=stereo[a1];[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]`;
-      ffmpegCmd = `"${getFfmpegPath()}" -y -i "${cleanHook}" -i "${cleanMain}" -filter_complex "${filterComplex}" -map "[v]" -map "[a]" -c:v libx264 -preset fast -crf 18 -c:a aac -ar 44100 -b:a 192k "${outputPath}"`;
+      ffmpegArgs = ['-y', '-i', hookVideoPath, '-i', mainClipPath, '-filter_complex', filterComplex, '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-c:a', 'aac', '-ar', '44100', '-b:a', '192k', outputPath];
     } else {
-      // Main clip has NO audio stream, generate synthetic silent audio stream for input 1
       const filterComplex = `[0:v]scale=${W}:${H},setsar=1,format=yuv420p[v0];[0:a]aformat=sample_rates=44100:channel_layouts=stereo[a0];[1:v]scale=${W}:${H},setsar=1,format=yuv420p[v1];[2:a]aformat=sample_rates=44100:channel_layouts=stereo[a1];[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]`;
-      ffmpegCmd = `"${getFfmpegPath()}" -y -i "${cleanHook}" -i "${cleanMain}" -f lavfi -i "anullsrc=r=44100:cl=stereo" -filter_complex "${filterComplex}" -map "[v]" -map "[a]" -c:v libx264 -preset fast -crf 18 -c:a aac -ar 44100 -b:a 192k "${outputPath}"`;
+      ffmpegArgs = ['-y', '-i', hookVideoPath, '-i', mainClipPath, '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-filter_complex', filterComplex, '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-c:a', 'aac', '-ar', '44100', '-b:a', '192k', outputPath];
     }
 
     console.log(`Concatenating hook + clip (main clip has audio: ${mainHasAudio})...`);
-    await execAsync(ffmpegCmd, { timeout: 120000, encoding: 'utf-8' });
+    await execFileAsync(getFfmpegPath(), ffmpegArgs, { timeout: 120000, encoding: 'utf-8', windowsHide: true });
     
     // Cleanup intro video
     if (fs.existsSync(hookVideoPath)) fs.unlinkSync(hookVideoPath);

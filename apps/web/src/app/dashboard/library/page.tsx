@@ -87,9 +87,9 @@ export default function LibraryPage() {
     }
   };
 
-  // Delete single clip (Moves file to Recycle Bin)
+  // Delete single clip (permanent delete)
   const handleDelete = async (id: string) => {
-    if (!confirm('Pindahkan video klip ini ke Recycle Bin laptop Anda?')) return;
+    if (!confirm('Hapus permanen video klip ini? File akan dihapus dari server dan tidak dapat dikembalikan.')) return;
 
     try {
       const res = await apiFetch(`/api/clips/${id}`, {
@@ -97,7 +97,7 @@ export default function LibraryPage() {
       });
       if (res.ok) {
         setSelectedIds(prev => prev.filter(item => item !== id));
-        showToast('Klip berhasil dipindahkan ke Recycle Bin!');
+        showToast('Klip berhasil dihapus permanen!');
         fetchClips();
       }
     } catch (_e) {
@@ -105,10 +105,10 @@ export default function LibraryPage() {
     }
   };
 
-  // Batch delete selected clips (Moves all selected files to Recycle Bin)
+  // Batch delete selected clips (permanent delete)
   const handleBatchDelete = async () => {
     if (selectedIds.length === 0) return;
-    if (!confirm(`Pindahkan ${selectedIds.length} video klip terpilih ke Recycle Bin laptop Anda?`)) return;
+    if (!confirm(`Hapus permanen ${selectedIds.length} video klip terpilih? File akan dihapus dari server.`)) return;
 
     setIsDeleting(true);
     try {
@@ -119,7 +119,7 @@ export default function LibraryPage() {
       });
 
       if (res.ok) {
-        showToast(`${selectedIds.length} Klip berhasil dipindahkan ke Recycle Bin!`);
+        showToast(`${selectedIds.length} Klip berhasil dihapus permanen!`);
         setSelectedIds([]);
         fetchClips();
       } else {
@@ -162,7 +162,7 @@ export default function LibraryPage() {
               Penyimpanan Klip
             </h1>
             <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-[#9A96A8]">
-              Semua klip yang sudah dirender. Pilih beberapa klip untuk dihapus sekaligus ke Recycle Bin.
+              Semua klip yang sudah dirender. Pilih beberapa klip untuk dihapus sekaligus.
             </p>
           </div>
 
@@ -287,7 +287,8 @@ export default function LibraryPage() {
             const isSelected = selectedIds.includes(clip.id);
             const safeTitle = clip.title.replace(/[^a-zA-Z0-9 ]/g, "").trim() || clip.id;
             const filename = `${safeTitle}.mp4`;
-            const rawUrl = clip.renderedFileKey || getApiUrl(`/renders/${filename}`);
+            const rawKey = clip.renderedFileKey || `/renders/${filename}`;
+            const rawUrl = rawKey.startsWith('http') ? rawKey : getApiUrl(rawKey);
             const videoUrl = typeof window !== 'undefined' ? rawUrl.replace('localhost:3001', `${window.location.hostname}:3001`).replace('127.0.0.1:3001', `${window.location.hostname}:3001`) : rawUrl;
             const duration = durations[clip.id];
 

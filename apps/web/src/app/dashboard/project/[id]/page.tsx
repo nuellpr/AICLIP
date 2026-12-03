@@ -43,6 +43,21 @@ function formatTime(seconds: number) {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+function extractYouTubeId(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    if (u.hostname.includes('youtu.be')) return u.pathname.slice(1).split('/')[0] || null;
+    if (u.hostname.includes('youtube.com')) {
+      const v = u.searchParams.get('v');
+      if (v) return v;
+      const m = u.pathname.match(/\/(shorts|embed|live)\/([^/?]+)/);
+      if (m) return m[2];
+    }
+  } catch {}
+  return null;
+}
+
 function ColorField({
   label,
   value,
@@ -272,6 +287,11 @@ export default function ProjectPage() {
         method: 'POST'
       });
       if (!res.ok) throw new Error("Failed to trigger render");
+      setProject((prev: any) => prev ? {
+        ...prev,
+        clips: prev.clips?.map((c: any) => c.id === clipId ? { ...c, renderStatus: 'QUEUED' } : c)
+      } : prev);
+      setPollTrigger(p => p + 1);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (err) {
       alert("Gagal memicu render");
@@ -330,10 +350,14 @@ export default function ProjectPage() {
   const captionLine1 = captionWords.slice(0, captionSplit).join(' ');
   const captionLine2 = captionWords.slice(captionSplit).join(' ');
 
-  const downloadHref = currentClip
-    ? currentClip.renderedFileKey || getApiUrl(`/renders/${encodeURIComponent((currentClip.title || 'clip').replace(/[^a-zA-Z0-9 ]/g, "").trim() || currentClip.id)}.mp4`)
+  const rawFileKey = currentClip
+    ? currentClip.renderedFileKey || `/renders/${encodeURIComponent((currentClip.title || 'clip').replace(/[^a-zA-Z0-9 ]/g, "").trim() || currentClip.id)}.mp4`
+    : undefined;
+  const downloadHref = rawFileKey
+    ? (rawFileKey.startsWith('http') ? rawFileKey : getApiUrl(rawFileKey))
     : undefined;
   const downloadName = currentClip ? `${(currentClip.title || 'clip').replace(/[^a-zA-Z0-9_-]/g, '_')}.mp4` : 'clip.mp4';
+  const ytEmbedId = extractYouTubeId(project?.sourceUrl);
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#07060B] text-[#F5F3EF] md:h-dvh md:min-h-0 md:overflow-hidden">
@@ -483,29 +507,40 @@ export default function ProjectPage() {
           )}
 
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 md:p-6">
-            {currentClip && project.sourceUrl ? (
+            {currentClip && isCurrentReady && downloadHref ? (
               <div className="relative w-full max-w-[340px]">
                 <PreviewVideo
-                  videoSrc={project.sourceUrl}
+                  videoSrc={downloadHref}
                   previewWords={previewWords}
                   captionSettings={captionSettings}
                   startTime={currentClip.startTime}
                   endTime={currentClip.endTime}
+                  clipRelative
                 />
-
-                {/* Overlay desain: dua baris caption saat kata transkripsi belum tersedia. */}
-                {previewWords.length === 0 && rawCaption && (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-[16%] flex flex-col items-center gap-1.5 px-4 text-center">
-                    <span className="max-w-full rounded-md bg-black/70 px-2.5 py-1 text-lg font-black leading-tight text-white">
-                      {captionLine1}
-                    </span>
-                    {captionLine2 && (
-                      <span className="max-w-full text-lg font-black leading-tight text-[#EA4C89] [text-shadow:0_2px_10px_rgba(0,0,0,0.9)]">
-                        {captionLine2}
+              </div>
+            ) : currentClip && ytEmbedId ? (
+              <div className="relative w-full max-w-[340px]">
+                <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl border border-[var(--db-line)] bg-black">
+                  <iframe
+                    title={currentClip.title || 'Preview YouTube'}
+                    src={`https://www.youtube-nocookie.com/embed/${ytEmbedId}?start=${Math.max(0, Math.floor(currentClip.startTime))}&end=${Math.ceil(currentClip.endTime)}&rel=0`}
+                    className="h-full w-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                  {rawCaption && (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-[16%] flex flex-col items-center gap-1.5 px-4 text-center">
+                      <span className="max-w-full rounded-md bg-black/70 px-2.5 py-1 text-lg font-black leading-tight text-white">
+                        {captionLine1}
                       </span>
-                    )}
-                  </div>
-                )}
+                      {captionLine2 && (
+                        <span className="max-w-full text-lg font-black leading-tight text-[#EA4C89] [text-shadow:0_2px_10px_rgba(0,0,0,0.9)]">
+                          {captionLine2}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="flex max-w-xs flex-col items-center gap-3 text-center">
@@ -517,7 +552,7 @@ export default function ProjectPage() {
                     ? 'Proyek gagal diproses. Coba buat ulang proyek.'
                     : isCompleted
                       ? clips.length > 0
-                        ? 'Preview video sumber tidak tersedia.'
+                        ? 'Klik "Render Klip" untuk memproses dan melihat preview video.'
                         : 'Proyek ini belum punya klip.'
                       : 'AI sedang menyiapkan klip untuk proyek ini...'}
                 </p>
@@ -699,6 +734,7 @@ export default function ProjectPage() {
                           }
                           const data = await res.json();
                           setEditingClip({ ...editingClip, caption: data.caption });
+                          if (Array.isArray(data.words)) setPreviewWords(data.words);
                           alert('Transkripsi Whisper berhasil. Caption diperbarui.');
                         // eslint-disable-next-line @typescript-eslint/no-explicit-any
                         } catch (e: any) {
@@ -783,8 +819,8 @@ export default function ProjectPage() {
                 <div>
                   <span className="mb-2 block text-[11px] font-semibold text-[#9A96A8]">Trim Klip (Timeline)</span>
                   <TimelineSlider
-                    min={Math.max(0, editingClip.startTime - 60)}
-                    max={editingClip.endTime + 60}
+                    min={Math.max(0, (currentClip?.startTime ?? editingClip.startTime) - 60)}
+                    max={(currentClip?.endTime ?? editingClip.endTime) + 60}
                     startTime={editingClip.startTime}
                     endTime={editingClip.endTime}
                     onChange={(start, end) => setEditingClip({ ...editingClip, startTime: start, endTime: end })}

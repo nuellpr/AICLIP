@@ -12,14 +12,26 @@ const MAX_FAILED_LOGINS = 10;
 const LOCK_MS = 15 * 60 * 1000;
 const loginAttempts = new Map<string, { count: number; until: number }>();
 
+function pruneLoginAttempts(now: number) {
+  if (loginAttempts.size <= 500) return;
+  for (const [k, v] of loginAttempts) {
+    if (v.until <= now) loginAttempts.delete(k);
+  }
+}
+
 function isLoginLocked(key: string): boolean {
   const entry = loginAttempts.get(key);
   if (!entry) return false;
-  return entry.until > Date.now();
+  if (entry.until <= Date.now()) {
+    if (entry.until > 0) loginAttempts.delete(key);
+    return false;
+  }
+  return true;
 }
 
 function recordFailedLogin(key: string) {
   const now = Date.now();
+  pruneLoginAttempts(now);
   let entry = loginAttempts.get(key);
   if (!entry || (entry.until > 0 && entry.until <= now)) {
     entry = { count: 0, until: 0 };
@@ -175,8 +187,7 @@ async function verifyGoogleIdToken(idToken: string, expectedAud: string) {
   }
 
   if (data.email_verified !== 'true' && data.email_verified !== true) {
-    // Some flows return string "true"
-    // Not fatal but warn
+    throw new Error('Email Google belum terverifikasi');
   }
 
   return {
@@ -199,6 +210,9 @@ async function fetchGoogleUserInfo(accessToken: string) {
     throw new Error(`Gagal ambil userinfo Google: ${t || res.statusText}`);
   }
   const data: any = await res.json();
+  if (data.verified_email !== true && data.verified_email !== 'true') {
+    throw new Error('Email Google belum terverifikasi');
+  }
   return {
     email: data.email as string,
     name: (data.name as string) || (data.email as string).split('@')[0],
@@ -494,8 +508,17 @@ export default async function authRoutes(server: FastifyInstance) {
       }
       if (image !== undefined) {
         if (image === null || image === '') data.image = null;
-        else if (typeof image === 'string' && image.length < 2000000) data.image = image; // allow data URL or https
-        else return reply.code(400).send({ error: 'Foto profil tidak valid' });
+        else if (
+          typeof image === 'string' &&
+          image.length < 2000000 &&
+          (/^https:\/\//i.test(image) ||
+            /^http:\/\/localhost(?::\d+)?\//i.test(image) ||
+            /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(image))
+        ) {
+          data.image = image;
+        } else {
+          return reply.code(400).send({ error: 'Foto profil tidak valid' });
+        }
       }
       if (birthDate !== undefined) {
         if (birthDate === null || birthDate === '') data.birthDate = null;

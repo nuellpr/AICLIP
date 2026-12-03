@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { FastifyInstance } from 'fastify';
 import { prisma } from '@clipforge/database';
 import { createMayarInvoice, parseMayarWebhook, verifyMayarInvoicePaid } from './services/mayar';
@@ -175,7 +176,7 @@ export default async function paymentRoutes(server: FastifyInstance) {
         return reply.status(404).send({ error: 'User tidak ditemukan' });
       }
 
-      const orderId = `TRX-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const orderId = `TRX-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
       const wantIpaymu = (body?.provider || process.env.PAYMENT_PROVIDER || '').toLowerCase();
       const ipaymuConfigured = !!(process.env.IPAYMU_VA && process.env.IPAYMU_API_KEY);
       const useIpaymu = wantIpaymu === 'ipaymu' || (wantIpaymu !== 'mayar' && ipaymuConfigured);

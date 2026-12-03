@@ -49,6 +49,7 @@ def main():
             fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
             width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            eff_crop_w = min(crop_w, width)
             
             commands = []
             frame_idx = 0
@@ -62,7 +63,7 @@ def main():
                     if len(faces) > 0:
                         largest = max(faces, key=lambda f: f[2] * f[3])
                         center_x = largest[0] + largest[2] / 2.0
-                    crop_x = max(0, min(width - crop_w, center_x - crop_w / 2.0))
+                    crop_x = max(0, min(width - eff_crop_w, center_x - eff_crop_w / 2.0))
                     timestamp = frame_idx / fps
                     commands.append(f"{timestamp:.3f} crop x {int(crop_x)};")
                 frame_idx += 1
@@ -92,12 +93,10 @@ def main():
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-    # Lip landmarks indices (inner lips)
-    UPPER_LIP = [13, 14, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95]
-    LOWER_LIP = [13, 14, 87, 178, 88, 95, 78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14]
-    # Simplified: top lip center = 13, bottom lip center = 14
+    # Top lip center = 13, bottom lip center = 14
     TOP_LIP_IDX = 13
     BOTTOM_LIP_IDX = 14
+    eff_crop_w = min(crop_w, width)
 
     prev_lip_gaps = {}  # face_id -> list of recent lip gaps
     smooth_x = width / 2  # Smoothed crop center X
@@ -144,8 +143,8 @@ def main():
             smooth_x = smooth_x + smoothing * (best_face_x - smooth_x)
 
             # Clamp to valid range
-            half_crop = crop_w / 2
-            crop_x = max(0, min(width - crop_w, smooth_x - half_crop))
+            half_crop = eff_crop_w / 2
+            crop_x = max(0, min(width - eff_crop_w, smooth_x - half_crop))
 
             timestamp = frame_idx / fps
             commands.append(f"{timestamp:.3f} crop x {int(crop_x)};")
