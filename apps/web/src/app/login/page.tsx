@@ -73,6 +73,17 @@ function LoginContent() {
     if (searchParams.get('verified')) {
       setNotice('Email berhasil diverifikasi. 2 kredit gratis sudah aktif.');
     }
+    if (searchParams.get('otp') === '1') {
+      const otpEmail = searchParams.get('email');
+      const otpPurpose = searchParams.get('purpose') === 'REGISTER' ? 'REGISTER' : 'LOGIN';
+      if (otpEmail) {
+        setOtpStep({ email: otpEmail, purpose: otpPurpose });
+        setOtpCode('');
+        setOtpLocked(false);
+        setResendIn(60);
+        setNotice(`Kode OTP 6 digit sudah dikirim ke ${otpEmail}. Berlaku 10 menit.`);
+      }
+    }
   }, [searchParams]);
 
   const executeGoogleAuthWithToken = async (idToken: string) => {
@@ -89,6 +100,15 @@ function LoginContent() {
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Gagal masuk dengan Akun Google');
+      }
+
+      if (data.otpRequired) {
+        setOtpStep({ email: data.email, purpose: data.purpose });
+        setOtpCode('');
+        setOtpLocked(false);
+        setResendIn(Number(data.resendAfterSec) || 60);
+        setNotice(`Kode OTP 6 digit sudah dikirim ke ${data.email}. Berlaku 10 menit.`);
+        return;
       }
 
       setAuthSession(data.token, data.user);

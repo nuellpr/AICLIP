@@ -770,6 +770,9 @@ export default async function authRoutes(server: FastifyInstance) {
 
       try {
         const user = await upsertGoogleUser({ email, name, picture, googleId });
+        if (otpEnabled()) {
+          return startOtp(reply, user.email, 'LOGIN', undefined, user.name || '');
+        }
         const token = server.jwt.sign({ sub: user.id, email: user.email });
         reply.header('Set-Cookie', authCookie(token));
         return { token, user: sanitizeUser(user) };
@@ -918,6 +921,25 @@ export default async function authRoutes(server: FastifyInstance) {
       }
 
       const user = await upsertGoogleUser({ email, name, picture, googleId });
+      if (otpEnabled()) {
+        const issued = await issueOtp(user.email, 'LOGIN', { mode: 'start' });
+        if (!issued.ok) {
+          return reply.redirect(`${appUrl}/login?error=${encodeURIComponent(issued.error)}`);
+        }
+        if (issued.code) {
+          const sent = await deliverOtp(user.email, user.name || '', issued.code, 'LOGIN');
+          if (!sent) {
+            await resetOtpSendCooldown(user.email, 'LOGIN');
+            return reply.redirect(
+              `${appUrl}/login?error=${encodeURIComponent('Gagal mengirim kode OTP. Coba lagi sebentar lagi.')}`
+            );
+          }
+        }
+        return reply.redirect(
+          `${appUrl}/login?otp=1&email=${encodeURIComponent(user.email)}&purpose=LOGIN`
+        );
+      }
+
       const jwtToken = server.jwt.sign({ sub: user.id, email: user.email });
       reply.header('Set-Cookie', authCookie(jwtToken));
       // Cookie HttpOnly sudah diset; jangan taruh token di URL.

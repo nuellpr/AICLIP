@@ -183,4 +183,38 @@ describe('OTP login', () => {
     expect(res.statusCode).toBe(401);
     expect(sent.length).toBe(before);
   });
+
+  it('requires OTP on Google login and enforces 24h lock', async () => {
+    const email = uniqueEmail('glogin');
+    createdEmails.push(email);
+    const prevAllow = process.env.ALLOW_INSECURE_GOOGLE_AUTH;
+    process.env.ALLOW_INSECURE_GOOGLE_AUTH = 'true';
+    try {
+      const gRes = await server.inject({
+        method: 'POST',
+        url: '/api/auth/google',
+        payload: { email, name: 'Google OTP User' },
+      });
+      expect(gRes.statusCode).toBe(200);
+      expect(gRes.json().otpRequired).toBe(true);
+      expect(gRes.json().token).toBeUndefined();
+      expect(gRes.headers['set-cookie']).toBeUndefined();
+
+      const code = lastCode(email);
+      for (let i = 0; i < 5; i++) {
+        await verify(email, 'LOGIN', wrongCode(code));
+      }
+
+      const lockedG = await server.inject({
+        method: 'POST',
+        url: '/api/auth/google',
+        payload: { email, name: 'Google OTP User' },
+      });
+      expect(lockedG.statusCode).toBe(429);
+      expect(lockedG.json().locked).toBe(true);
+    } finally {
+      if (prevAllow === undefined) delete process.env.ALLOW_INSECURE_GOOGLE_AUTH;
+      else process.env.ALLOW_INSECURE_GOOGLE_AUTH = prevAllow;
+    }
+  });
 });
